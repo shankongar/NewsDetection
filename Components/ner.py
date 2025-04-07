@@ -1,0 +1,302 @@
+import os.path
+import pandas as pd
+from ltp import LTP
+from streamlit_agraph import agraph, Node, Edge, Config
+from collections import defaultdict
+import heapq
+import streamlit as st
+
+# 初始化LTP模型
+ltp = LTP(pretrained_model_name_or_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),'model/ltp_base'), local_files_only = True)
+# ltp = LTP(pretrained_model_name_or_path = '',force_download = True)
+
+def entity_type_to_chinese(entity_type):
+    """将实体类型缩写转换为中文描述"""
+    type_mapping = {
+        'Nh': '人名',
+        'Ns': '地名',
+        'Ni': '机构名',
+    }
+    return type_mapping.get(entity_type, '未知类型')
+
+def extract_top_entities(df, column_name):
+    """
+    提取并统计前6的实体
+    返回格式：{
+        "地名": [(实体1, 次数), (实体2, 次数)...],
+        "机构名": [...],
+        "人名": [...]
+    }
+    """
+    entity_counts = {
+        "地名": {},
+        "机构名": {},
+        "人名": {}
+    }
+
+    for text in df[column_name]:
+        result = ltp.pipeline([text], tasks=["cws", "ner"])
+        ner_result = result.ner[0]
+
+        for entity_type, entity, start, end in ner_result:
+            chinese_type = entity_type_to_chinese(entity_type)
+            if chinese_type in entity_counts:
+                entity_counts[chinese_type][entity] = entity_counts[chinese_type].get(entity, 0) + 1
+
+    # 排序并取前6
+    return {
+        ent_type: sorted(entities.items(),
+                       key=lambda x: x[1],
+                       reverse=True)[:6]
+        for ent_type, entities in entity_counts.items()
+    }
+
+def entity_type_to_chinese(entity_type):
+    """
+    将LTP返回的实体类型缩写转换为中文描述。
+    """
+    type_mapping = {
+        'Nh': '人名',
+        'Ns': '地名',
+        'Ni': '机构名',
+    }
+    return type_mapping.get(entity_type, '未知类型')
+
+
+def extract_entities(df, column_name):
+    """
+    从DataFrame的指定列中提取命名实体，并统计每个实体出现的次数以及共现矩阵。
+    """
+    entity_counts = defaultdict(int)
+    cooccurrence_pairs = []
+
+    for text in df[column_name]:
+        result = ltp.pipeline([text], tasks = ["cws", "ner"])
+        ner_result = result.ner[0]  # 获取第一个句子的NER结果
+
+        entities_in_text = set()
+        for entity_type, entity, start_offset, end_offset in ner_result:
+            chinese_entity_type = entity_type_to_chinese(entity_type)
+            entities_in_text.add((entity, chinese_entity_type))
+            entity_counts[(entity, chinese_entity_type)] += 1
+
+        # 更新共现对
+        for entity1 in entities_in_text:
+            for entity2 in entities_in_text:
+                if entity1 != entity2:
+                    cooccurrence_pairs.append((entity1, entity2))
+
+    return entity_counts, cooccurrence_pairs
+
+
+def node_color(entity_type):
+    """
+    根据实体类型返回对应的颜色
+    """
+    color_mapping = {
+        '人名': 'blue',
+        '地名': 'green',
+        '机构名': 'red'
+    }
+    return color_mapping.get(entity_type, 'gray')
+
+def create_nodes_edges(entity_counts, cooccurrence_pairs, top_n = 10):
+    """
+    根据实体计数和共现对生成节点和边，仅保留共现频率最高的前N条边。
+    """
+    nodes = []
+    edges = []
+    node_id_counter = 0
+    entity_to_node_id = {}
+
+    # 添加节点
+    for (entity, entity_type), count in entity_counts.items():
+        unique_id = f"{entity}_{node_id_counter}"
+        # 调整节点样式
+        nodes.append(Node(
+            id=unique_id, 
+            label=entity, 
+            size=count * 2 + 20,  # 增大节点大小范围
+            color=node_color(entity_type),
+            shape="circle",  # 使用圆形节点
+            borderWidth=2,  # 添加节点边框
+            borderWidthSelected=3,  # 选中节点时的边框宽度
+            font={"size": 14}  # 调整节点文字大小
+        ))
+        entity_to_node_id[(entity, entity_type)] = unique_id
+        node_id_counter += 1
+
+    # 统计共现频率
+    cooccurrence_matrix = defaultdict(int)
+    for entity1, entity2 in cooccurrence_pairs:
+        cooccurrence_matrix[(entity1, entity2)] += 1
+
+    # 使用堆找出共现频率最高的前N条边
+    top_edges = heapq.nlargest(top_n, cooccurrence_matrix.items(), key=lambda x: x[1])
+
+    # 添加边：基于共现频率最高的前N条边
+    for (entity1, entity2), frequency in top_edges:
+        source_id = entity_to_node_id[entity1]
+        target_id = entity_to_node_id[entity2]
+        # 调整边的样式
+        edges.append(Edge(
+            source=source_id, 
+            target=target_id, 
+            label=str(frequency), 
+            value=frequency,
+            width=frequency / 2,  # 根据频率调整边的宽度
+            color={"color": "gray", "highlight": "red"},  # 边的颜色和高亮颜色
+            font={"size": 12}  # 边的文字大小
+        ))
+
+    return nodes, edges
+
+
+def show_ner(df, column_name = 'title'):
+    """实体关系知识图谱（样式优化版）"""
+    # 提取实体数据
+    entity_counts, cooccurrence_pairs = extract_entities(df, column_name)
+
+    # 创建节点和边
+    nodes, edges = create_nodes_edges(entity_counts, cooccurrence_pairs, top_n = 10)
+
+    # 高级样式配置
+    ADVANCED_CONFIG = {
+        "container": {
+            "width": 1200,
+            "height": 900,
+            "background": {
+                "color": "#F8FAFC",
+                "highlight": "#F1F5F9"
+            }
+        },
+        "physics": {
+            "enabled": True,
+            "stabilization": True,
+            "barnesHut": {
+                "gravitationalConstant": -5000,
+                "springLength": 200,
+                "springConstant": 0.02,
+                "damping": 0.2,
+                "avoidOverlap": 0.1,
+                "center": {
+                    "x": 0.5,
+                    "y": 0.5
+                },
+                "avoidOverlapThreshold": 0.01,
+            }
+        },
+        "interaction": {
+            "hover": True,
+            "tooltipDelay": 100,
+            "hideEdgesOnDrag": False
+        }
+    }
+
+    # 构建配置对象
+    config = Config(
+        width = ADVANCED_CONFIG["container"]["width"],
+        height = ADVANCED_CONFIG["container"]["height"],
+        directed = False,
+        physics = ADVANCED_CONFIG["physics"],
+        hierarchical = False,
+        nodeHighlightBehavior = ADVANCED_CONFIG["interaction"]["hover"],
+        highlightColor = "#FFA500",
+        collapsible = True,
+        node = {'labelProperty': 'label'},
+        link = {'labelProperty': 'label', 'renderLabel': True},
+        maxZoom = 2,
+        minZoom = 0.5,
+        initialZoom = 0.8,
+        background = ADVANCED_CONFIG["container"]["background"],
+        stabilization = ADVANCED_CONFIG["physics"]["stabilization"],
+        interaction = ADVANCED_CONFIG["interaction"]
+    )
+
+    # 渲染组件
+    if nodes and edges:
+        with st.container(border = True):
+            # 添加图例说明
+            st.markdown("""
+            <div style="
+                background: white;
+                padding: 1rem;
+                border-radius: 8px;
+                margin: 1rem 0;
+                box-shadow: 0 2px 6px rgba(0,0,0,0.05);
+                font-size: 14px;
+            ">
+                <div style="display: flex; gap: 2rem; align-items: center;">
+                    <div><span style="display: inline-block; width:14px; height:14px; 
+                    background: #10b981; border-radius: 50%;"></span> 地名</div>
+                    <div><span style="display: inline-block; width:14px; height:14px; 
+                    background: red; border-radius: 50%;"></span> 机构名</div>
+                    <div><span style="display: inline-block; width:14px; height:14px; 
+                    background: #6366f1; border-radius: 50%;"></span> 人名</div>
+                    <div><span style="display: inline-block; height:2px; width:40px; 
+                    background: #94a3b8; margin-top:6px;"></span> 共现关系</div>
+                </div>
+            </div>
+            """, unsafe_allow_html = True)
+
+            agraph(nodes = nodes, edges = edges, config = config)
+    else:
+        st.warning("未检测到可展示的实体关系网络", icon = "⚠️")
+
+def entity_category_statistics(df, column_name):
+    """
+    统计不同实体类型的出现次数
+    """
+    category_counts = {
+        "地名": 0,
+        "机构名": 0,
+        "人名": 0
+    }
+
+    for text in df[column_name]:
+        result = ltp.pipeline([text], tasks=["cws", "ner"])
+        ner_result = result.ner[0]
+
+        for entity_type, _, _, _ in ner_result:
+            chinese_type = entity_type_to_chinese(entity_type)
+            if chinese_type in category_counts:
+                category_counts[chinese_type] += 1
+
+    return category_counts
+
+def extract_entity_texts(df, column_name):
+    """
+    提取所有实体对应的文本
+    """
+    entity_texts = {
+        "地名": [],
+        "机构名": [],
+        "人名": []
+    }
+
+    for text in df[column_name]:
+        result = ltp.pipeline([text], tasks=["cws", "ner"])
+        ner_result = result.ner[0]
+
+        for entity_type, entity, _, _ in ner_result:
+            chinese_type = entity_type_to_chinese(entity_type)
+            if chinese_type in entity_texts:
+                entity_texts[chinese_type].append(entity)
+
+    return entity_texts
+
+# if __name__ == '__main__':
+#     # 读取CSV文件
+#     df = pd.read_csv('data/jiangxi_news.csv')  # 注意路径斜杠
+#
+#     # 提取实体
+#     result = extract_top_entities(df, '标题')
+#
+#     # 获取三个列表
+#     top_locations = result["地名"]
+#     top_organizations = result["机构名"]
+#     top_persons = result["人名"]
+#
+#     print("地名TOP6:", top_locations)
+#     print("机构名TOP6:", top_organizations)
+#     print("人名TOP6:", top_persons)
