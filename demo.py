@@ -10,7 +10,7 @@ st.set_page_config(
     initial_sidebar_state = "expanded"  # 确保侧边栏默认展开
 )
 
-from pages_data.home import *
+from Pages_folder.home import *
 
 # 自定义 CSS 样式，让看板更有质感
 st.markdown("""
@@ -89,7 +89,7 @@ with st.sidebar:
     # 页面选择
     page = st.selectbox(
         "选择页面",
-        ["主界面", "新闻检测", "江西雷达", "数据洞察"],
+        ["首页", "新闻检测", "舆情监测"],
         index = 0
     )
 
@@ -112,20 +112,19 @@ with st.sidebar:
     )
 
 
-@st.cache_resource(show_spinner = False)
-def render_radar():
-    from pages_data.radar import page_radar
-    return page_radar()
+# @st.cache_resource(show_spinner = False)
+# def render_radar():
+#     from Pages_folder.radar import page_radar
+#     return page_radar()
 
 
 # 页面逻辑
-if page == "主界面":
+if page == "首页":
     page_home()
+
 elif page == "新闻检测":
-    from pages_data.newsDetection import page_dect
+    from Pages_folder.NewsDetecion import page_dect
     page_dect()
-elif page == "江西雷达":
-    render_radar()
-elif page == "数据洞察":
-    from pages_data.dataInsights import page_dataInsights
-    page_dataInsights()
+    
+elif page == "舆情监测":
+    pass
