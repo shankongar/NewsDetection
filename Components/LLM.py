@@ -165,12 +165,6 @@ def text_anal(input_text,detector,options):
             progress_bar.empty()
             status_text.empty()
 
-    # 显示分析结果
-    # st.subheader("分析结果")
-    # st.success(summary[0])
-    # st.info(analysis[0])
-    # st.warning(highlight[0])
-
     if options:
         combined_text = input_text + analysis[0]
     else:
@@ -283,6 +277,15 @@ def text_anal(input_text,detector,options):
     # 实体网络
     from Components.semantic_dependency import SDA
     SDA(input_text)
+
+    return {
+        'verdict': label_type,          # 判定结果标签
+        'confidence': confidence,       # 置信度数值
+        'prob_real': result["prob_real"], 
+        'prob_fake': result["prob_fake"],
+        'analysis': analysis if options else None,  # 大模型分析结果
+        'highlight': highlight if options else None
+    }
 
 
 
