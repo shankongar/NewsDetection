@@ -127,4 +127,5 @@ elif page == "新闻检测":
     page_dect()
     
 elif page == "舆情监测":
-    pass
+    from Pages_folder.POM import public_opinion_monitoring
+    public_opinion_monitoring()

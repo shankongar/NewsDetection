@@ -150,5 +150,55 @@ def page_dect():
 
     with tab3:  # 辟谣专区
         st.subheader("近期辟谣信息")
-        st.info("该功能正在建设中，敬请期待...")
-        # 后续可以添加API获取最新辟谣信息
+
+
+        # ================ 实时新闻流 ================
+        with st.expander("📰 实时新闻流（点击展开/折叠）", expanded = True):
+            news_data = radar_RTnews.copy()
+
+            # 滚动新闻条
+            from Components.scroll_news import risk_scroll_banner
+            risk_scroll_banner(news_data)
+
+            # 数据框美化
+
+            st.dataframe(
+                # news_data[['title', 'summary', 'ctime', 'source', '风险等级']]
+                news_data[['title', 'url', '风险等级']]
+                .style
+                .applymap(lambda x: "background: #FFE5E5" if x == "高危" else "background: #FFF7E6"),
+                # .format({'ctime': lambda x: x.strftime("%Y-%m-%d %H:%M")}),
+                column_config = {
+                    "title": "新闻标题",
+                    # "summary": "内容摘要",
+                    # "ctime": st.column_config.DatetimeColumn("发布时间", format = "YYYY-MM-DD HH:mm"),
+                    # "source": "来源媒体",
+                    "url": st.column_config.LinkColumn("详情链接"),
+                    "风险等级": st.column_config.SelectboxColumn("风险级别", options = ["高危", "中危", "低危"])
+                },
+                hide_index = True,
+                use_container_width = True
+            )
+
+        # ================ 近期辟谣 ================
+        st.markdown(
+            '<div style="border-left: 4px solid #FF6B6B; padding-left: 1rem; margin: 2rem 0;">'
+            '<h3>🚫 近期辟谣</h3>'
+            '</div>',
+            unsafe_allow_html = True
+        )
+        rumor_data = radar_RTnews[['title', 'summary', 'ctime', 'url']]
+        st.dataframe(
+            rumor_data.style.apply(
+                lambda x: ['background: #FFF5F5' if x.name % 2 == 0 else '' for _ in x],
+                axis = 1
+            ),
+            column_config = {
+                "title": "谣言标题",
+                "summary": "辟谣说明",
+                "ctime": "发布时间",
+                "url": st.column_config.LinkColumn("详情链接")
+            },
+            hide_index = True,
+            use_container_width = True
+        )
