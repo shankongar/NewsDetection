@@ -21,8 +21,11 @@ img_addr = "10.png"
 def extractText(img):
     result = paddleocr.ocr(img)
     content = ''
-    for i in range(len(result[0])):
-        content += str(result[0][i][1][0])
+    try:
+        for i in range(len(result[0])):
+            content += str(result[0][i][1][0])
+    except:
+        content = '识别失败，未提取到有效文本！'
 
     return content
 

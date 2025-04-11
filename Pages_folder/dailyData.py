@@ -1,6 +1,9 @@
 from Pages_folder.LoadData import *
 import random
 
+# 设置种子
+random.seed(42)
+
 # 模拟今日检测情况
 # print(df.info())
 total_tasks = len(df)  # 目标检测数量

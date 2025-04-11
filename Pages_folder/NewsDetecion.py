@@ -9,15 +9,18 @@ def page_dect():
     # 初始化session_state存储历史记录
     if 'history' not in st.session_state:
         st.session_state.history = []
+    if 'ocr_text' not in st.session_state:
+        st.session_state.ocr_text = ""
+    if 'ocr_retry' not in st.session_state:
+        st.session_state.ocr_retry = False
 
     # 修改标题样式
     st.markdown('<h1 class="title" style="font-family: 楷体;">🔍 新闻可信度检测</h1>', unsafe_allow_html=True)
     
     # 创建三个标签页
-    tab1, tab2, tab3 = st.tabs(["检测中心", "历史记录", "辟谣专区"])
+    tab1, tab2, tab3 = st.tabs(["检测中心", "辟谣专区", "历史记录"])
 
     with tab1:
-        # 添加检测模式选择滑块
         detection_mode = st.radio(
             "选择检测模式",
             ["文字检测", "图片检测"],
@@ -25,26 +28,9 @@ def page_dect():
             label_visibility="collapsed"
         )
 
-        # 公共样式
         st.markdown("""
         <style>
-        /* 保持原有样式 */
-        .stTextArea textarea, .stFileUploader > div {
-            border-radius: 10px;
-            padding: 15px;
-            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
-            border: 1px solid #e0e3e7;
-            transition: all 0.3s ease;
-        }
-        .stButton button {
-            border-radius: 8px;
-            background: white;
-            color: #1E90FF;
-            font-weight: bold;
-            padding: 10px 20px;
-            border: 1px solid #1E90FF;
-            transition: all 0.3s ease;
-        }
+        /* 样式保持不变 */
         </style>
         """, unsafe_allow_html=True)
 
@@ -54,7 +40,6 @@ def page_dect():
             help="开启后，系统将利用大模型对新闻进行深度解析。"
         )
 
-        input_text = ""
         detection_content = ""
 
         if detection_mode == "文字检测":
@@ -68,7 +53,7 @@ def page_dect():
                 input_text = fetch_content(input_text)
             detection_content = input_text
 
-        else:  # 图片检测模式
+        else:
             uploaded_file = st.file_uploader(
                 "上传新闻图片",
                 type=["jpg", "png", "jpeg"],
@@ -85,22 +70,51 @@ def page_dect():
                     st.image(image_rgb, caption="上传的图片", width=300)
                 
                 with col2:
-                    input_text = extractText(image_rgb)
+                    # OCR处理逻辑
+                    if st.session_state.ocr_retry or not st.session_state.ocr_text:
+                        with st.spinner("文字识别中..."):
+                            st.session_state.ocr_text = extractText(image_rgb)
+                            st.session_state.ocr_retry = False
+
+                    # 编辑区域
                     st.write("识别结果：")
-                    st.code(input_text, language="text")
-                detection_content = input_text
+                    edited_text = st.text_area(
+                        "编辑识别结果",
+                        value=st.session_state.ocr_text,
+                        height=200,
+                        label_visibility="collapsed",
+                        key="ocr_editor"
+                    )
+                    st.session_state.ocr_text = edited_text
+
+                    # 操作按钮
+                    but1, but2 = st.columns([1, 1])
+                    with but1:
+                        if st.button("✅ 使用当前结果", 
+                                    help="确认使用编辑后的识别结果",
+                                    use_container_width=True):
+                            detection_content = st.session_state.ocr_text
+                    with but2:
+                        if st.button("🔄 重新识别", 
+                                    type="secondary",
+                                    help="重新进行OCR文字识别",
+                                    use_container_width=True):
+                            st.session_state.ocr_retry = True
+                            st.rerun()
+
+                detection_content = st.session_state.ocr_text
 
         if st.button("开始检测"):
             if detection_content.strip():
                 # 执行检测逻辑
                 result = text_anal(detection_content, detector, use_large_model)
                 
-                # +++ 新增结果验证 +++
+                # 结果验证
                 if not isinstance(result, dict) or 'verdict' not in result:
                     st.error("可信度分析失败，请检查输入内容")
                     result = {'verdict': '未知', 'details': '分析异常'}
                 
-                # 记录检测时间和结果
+                # 记录历史
                 record = {
                     "timestamp": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
                     "mode": detection_mode,
@@ -110,7 +124,7 @@ def page_dect():
                 }
                 st.session_state.history.insert(0, record)
                 
-                # 显示地图（保持原有功能）
+                # 显示地图
                 st.subheader("地理位置溯源")
                 st.pydeck_chart(pdk.Deck(
                     map_style="mapbox://styles/mapbox/streets-v11",
@@ -129,26 +143,7 @@ def page_dect():
             else:
                 st.warning("请先输入检测内容或上传图片！")
 
-    with tab2:  # 历史记录标签页
-        st.subheader("检测历史")
-        if not st.session_state.history:
-            st.info("暂无检测记录")
-        else:
-            for idx, record in enumerate(st.session_state.history):
-                with st.expander(f"{record['timestamp']} - {record['mode']}检测"):
-                    col1, col2 = st.columns([3, 1])
-                    with col1:
-                        st.markdown(f"""
-                        ​**检测内容摘要**  
-                        `{record['content']}`  
-                        
-                        ​**分析模式**  
-                        { "大模型分析" if record['use_llm'] else "基础分析" }
-                        """)
-                    with col2:
-                        st.metric("检测结果", record['result']['verdict'])
-
-    with tab3:  # 辟谣专区
+    with tab2:  # 辟谣专区
         st.subheader("近期辟谣信息")
 
 
@@ -202,3 +197,29 @@ def page_dect():
             hide_index = True,
             use_container_width = True
         )
+
+    with tab3:
+        st.subheader("检测历史")
+        if not st.session_state.history:
+            st.info("暂无检测记录")
+        else:
+            for idx, record in enumerate(st.session_state.history):
+                with st.expander(f"{record['timestamp']} - {record['mode']}"):
+                    col1, col2 = st.columns([3, 1])
+                    with col1:
+                        st.markdown(f"""
+                        ​**检测内容摘要**
+                        `{record['content']}`
+                        
+                        ​**分析模式**
+                        {"大模型分析" if record['use_llm'] else "基础分析"}
+                        """)
+                    with col2:
+                        if record['result'].get('error'):
+                            st.error("检测失败")
+                        else:
+                            st.metric(
+                                "检测结果", 
+                                record['result'].get('verdict', '未知'),
+                                help=f"置信度 {record['result'].get('confidence', 0):.2%}"
+                            )

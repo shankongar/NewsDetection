@@ -1,6 +1,5 @@
 import pydeck as pdk
 from streamlit_folium import folium_static
-
 from Pages_folder.dailyData import *
 
 
@@ -34,17 +33,39 @@ def page_home():
         """, unsafe_allow_html = True)
 
     with col3:
-        st.markdown("""
+        st.markdown(
+        """
         <div class="card">
             <p>🚨 高风险新闻</p>
-            <h3>0篇</h3>
+            <h3>{}篇</h3>
             <span style="color:red;">紧急</span>
             <br>
         </div>
-        """, unsafe_allow_html = True)
+        """.format(len(radar_RTnews[radar_RTnews['风险等级'] == '高危'])), unsafe_allow_html = True)
 
     from Components import scroll_news
-    st.markdown('<h3>📰 高危新闻播报</h3>', unsafe_allow_html = True)
+    st.markdown(
+        '''
+        <h3 style="
+            color: #FF0000; 
+            background-color: #FFEBEE; 
+            padding: 12px;
+            border-radius: 8px;
+            border-left: 6px solid #FF5252;
+            box-shadow: 0 2px 4px rgba(255,82,82,0.2);
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding-left: 20px;
+            padding-top: 20px;
+            margin-top: 20px;
+            margin-bottom: 20px;
+        ">
+            <span>📰 高危新闻播报</span>
+        </h3>
+        ''', 
+        unsafe_allow_html=True
+    )
     scroll_news.risk_scroll_banner(radar_RTnews, showItem = 'high')
 
     # 卡片与分栏之间的间距

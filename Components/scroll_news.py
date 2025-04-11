@@ -82,7 +82,7 @@ def risk_scroll_banner(df, showItem = 'all'):
     # 样式配置参数
     STYLE_CONFIG = {
         'container_height': 350,  # 容器高度
-        'item_height': 36,  # 单行高度
+        'item_height': 70, # 单行高度
         'scroll_speed': 24,  # 滚动速度(像素/秒)
         'risk_colors': {  # 风险等级配色
             '高危': '#ff4d4f',
@@ -91,9 +91,9 @@ def risk_scroll_banner(df, showItem = 'all'):
             '无风险': '#8c8c8c'
         },
         'font_sizes': {  # 字号配置
-            'title': 14,
-            'tag': 12,
-            'time': 12
+            'title': 20,
+            'tag': 16,
+            'time': 14
         }
     }
 

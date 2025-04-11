@@ -1,5 +1,4 @@
 # -*- coding: utf-8 -*-
-''''上面的内容请不要删除！！'''
 import streamlit as st
 import datetime
 
@@ -10,11 +9,49 @@ st.set_page_config(
     initial_sidebar_state = "expanded"  # 确保侧边栏默认展开
 )
 
+
 from Pages_folder.home import *
 
 # 自定义 CSS 样式，让看板更有质感
 st.markdown("""
     <style>
+        /* 消除顶部留白 */
+        .stApp > header {
+            display: none !important;
+        }
+        .stApp {
+            margin-top: -80px;
+            padding-top: 0;
+        }
+        
+        /* 主内容区优化 */
+        .main {
+            padding: 0 2rem;
+            margin-top: -20px;
+        }
+        
+        /* 增强标题区视觉 */
+        .title-container {
+            background: linear-gradient(135deg, #f8f9fa 0%, #e9ecef 100%);
+            border-radius: 12px;
+            padding: 1.5rem 2rem;
+            margin-bottom: 2rem;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+            border-left: 4px solid #00BFFF;
+        }
+        
+        /* 优化卡片悬停效果 */
+        .card:hover {
+            transform: translateY(-3px);
+            transition: all 0.3s ease;
+            box-shadow: 0 6px 12px rgba(0,0,0,0.15);
+        }
+        
+        /* 侧边栏优化 */
+        .sidebar .sidebar-content {
+            background: #f8f9fa !important;
+            border-right: 1px solid #e9ecef !important;
+        }
         /* 调整主标题字体 */
         .title {
             font-size: 36px;
@@ -107,15 +144,11 @@ with st.sidebar:
 
     # 系统时间
     st.markdown(
-        f"<p style='font-size: 14px; color: gray; font-family: \"KaiTi\", \"楷体\", sans-serif;'>🕒 系统时间：{datetime.datetime.now().strftime('%Y-%m-%d %H:%M')}</p>",
+        f"<p style='font-size: 16px; color: gray; font-family: \"KaiTi\", \"楷体\", sans-serif;'>🕒 系统时间：{datetime.datetime.now().strftime('%Y-%m-%d %H:%M')}</p>\
+        <p style='font-size: 14px; color: gray; font-family: \"KaiTi\", \"楷体\", sans-serif;'>© 2024 赣舆智鉴. All rights reserved.</p>",
         unsafe_allow_html = True
     )
 
-
-# @st.cache_resource(show_spinner = False)
-# def render_radar():
-#     from Pages_folder.radar import page_radar
-#     return page_radar()
 
 
 # 页面逻辑
