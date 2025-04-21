@@ -151,98 +151,6 @@ def create_nodes_edges(entity_counts, cooccurrence_pairs, top_n = 10):
 
     return nodes, edges
 
-
-def show_ner(df, column_name = 'title'):
-    """实体关系知识图谱（样式优化版）"""
-    # 提取实体数据
-    entity_counts, cooccurrence_pairs = extract_entities(df, column_name)
-
-    # 创建节点和边
-    nodes, edges = create_nodes_edges(entity_counts, cooccurrence_pairs, top_n = 10)
-
-    # 高级样式配置
-    ADVANCED_CONFIG = {
-        "container": {
-            "width": 1200,
-            "height": 900,
-            "background": {
-                "color": "#F8FAFC",
-                "highlight": "#F1F5F9"
-            }
-        },
-        "physics": {
-            "enabled": True,
-            "stabilization": True,
-            "barnesHut": {
-                "gravitationalConstant": -5000,
-                "springLength": 200,
-                "springConstant": 0.02,
-                "damping": 0.2,
-                "avoidOverlap": 0.1,
-                "center": {
-                    "x": 0.5,
-                    "y": 0.5
-                },
-                "avoidOverlapThreshold": 0.01,
-            }
-        },
-        "interaction": {
-            "hover": True,
-            "tooltipDelay": 100,
-            "hideEdgesOnDrag": False
-        }
-    }
-
-    # 构建配置对象
-    config = Config(
-        width = ADVANCED_CONFIG["container"]["width"],
-        height = ADVANCED_CONFIG["container"]["height"],
-        directed = False,
-        physics = ADVANCED_CONFIG["physics"],
-        hierarchical = False,
-        nodeHighlightBehavior = ADVANCED_CONFIG["interaction"]["hover"],
-        highlightColor = "#FFA500",
-        collapsible = True,
-        node = {'labelProperty': 'label'},
-        link = {'labelProperty': 'label', 'renderLabel': True},
-        maxZoom = 2,
-        minZoom = 0.5,
-        initialZoom = 0.8,
-        background = ADVANCED_CONFIG["container"]["background"],
-        stabilization = ADVANCED_CONFIG["physics"]["stabilization"],
-        interaction = ADVANCED_CONFIG["interaction"]
-    )
-
-    # 渲染组件
-    if nodes and edges:
-        with st.container(border = True):
-            # 添加图例说明
-            st.markdown("""
-            <div style="
-                background: white;
-                padding: 1rem;
-                border-radius: 8px;
-                margin: 1rem 0;
-                box-shadow: 0 2px 6px rgba(0,0,0,0.05);
-                font-size: 14px;
-            ">
-                <div style="display: flex; gap: 2rem; align-items: center;">
-                    <div><span style="display: inline-block; width:14px; height:14px; 
-                    background: #10b981; border-radius: 50%;"></span> 地名</div>
-                    <div><span style="display: inline-block; width:14px; height:14px; 
-                    background: red; border-radius: 50%;"></span> 机构名</div>
-                    <div><span style="display: inline-block; width:14px; height:14px; 
-                    background: #6366f1; border-radius: 50%;"></span> 人名</div>
-                    <div><span style="display: inline-block; height:2px; width:40px; 
-                    background: #94a3b8; margin-top:6px;"></span> 共现关系</div>
-                </div>
-            </div>
-            """, unsafe_allow_html = True)
-
-            agraph(nodes = nodes, edges = edges, config = config)
-    else:
-        st.warning("未检测到可展示的实体关系网络", icon = "⚠️")
-
 def entity_category_statistics(df, column_name):
     """
     统计不同实体类型的出现次数
@@ -285,18 +193,172 @@ def extract_entity_texts(df, column_name):
 
     return entity_texts
 
-# if __name__ == '__main__':
-#     # 读取CSV文件
-#     df = pd.read_csv('data/jiangxi_news.csv')  # 注意路径斜杠
-#
-#     # 提取实体
-#     result = extract_top_entities(df, '标题')
-#
-#     # 获取三个列表
-#     top_locations = result["地名"]
-#     top_organizations = result["机构名"]
-#     top_persons = result["人名"]
-#
-#     print("地名TOP6:", top_locations)
-#     print("机构名TOP6:", top_organizations)
-#     print("人名TOP6:", top_persons)
+
+def show_ner(df, column_name='title'):
+    """实体关系知识图谱 - 现代极简风格版"""
+    # 提取实体数据
+    entity_counts, cooccurrence_pairs = extract_entities(df, column_name)
+
+    # 创建节点和边
+    nodes, edges = create_nodes_edges(entity_counts, cooccurrence_pairs, top_n=15)
+
+    # 高级流体布局配置
+    FLUID_CONFIG = {
+        "container": {
+            "width": "100%",
+            "height": "600",
+            "background": {
+                "color": "#FFFFFF",
+                "highlight": "#F8F9FA"
+            }
+        },
+        "physics": {
+            "enabled": True,
+            "stabilization": {
+                "iterations": 200,
+                "updateInterval": 5
+            },
+            "forceAtlas2Based": {
+                "gravitationalConstant": -120,
+                "springLength": 200,
+                "springConstant": 0.02,
+                "damping": 0.5,
+                "avoidOverlap": 1.2
+            },
+            "minVelocity": 0.75,
+            "solver": "forceAtlas2Based"
+        },
+        "interaction": {
+            "hover": True,
+            "tooltipDelay": 50,
+            "keyboard": {
+                "enabled": True,
+                "speed": {"x": 10, "y": 10}
+            }
+        }
+    }
+
+    # 构建配置对象
+    config = Config(
+        width=FLUID_CONFIG["container"]["width"],
+        height=FLUID_CONFIG["container"]["height"],
+        directed=False,
+        physics=FLUID_CONFIG["physics"],
+        hierarchical=False,
+        nodeHighlightBehavior=FLUID_CONFIG["interaction"]["hover"],
+        highlightColor="#FF6B6B",
+        collapsible=True,
+        node={
+            'labelProperty': 'label',
+            'font': {'size': 16, 'face': 'Roboto'},
+            'borderWidth': 2,
+            'borderWidthSelected': 4,
+            'shadow': True
+        },
+        link={
+            'labelProperty': 'label',
+            'renderLabel': True,
+            'font': {'size': 12},
+            'color': {'inherit': 'both'},
+            'smooth': {'type': 'dynamic', 'roundness': 0.5}
+        },
+        maxZoom=3,
+        minZoom=0.1,
+        initialZoom=0.9,
+        background=FLUID_CONFIG["container"]["background"],
+        stabilization=FLUID_CONFIG["physics"]["stabilization"],
+        interaction=FLUID_CONFIG["interaction"]
+    )
+
+    # 现代风格图例
+    LEGEND_CSS = """
+    <style>
+    .legend-card {
+        background: rgba(255,255,255,0.9);
+        border-radius: 12px;
+        padding: 1rem;
+        box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1);
+        backdrop-filter: blur(8px);
+        position: absolute;
+        top: 20px;
+        right: 20px;
+        z-index: 1000;
+    }
+    .legend-item {
+        display: flex;
+        align-items: center;
+        margin: 8px 0;
+    }
+    .legend-marker {
+        width: 18px;
+        height: 18px;
+        border-radius: 50%;
+        margin-right: 12px;
+        border: 2px solid white;
+        box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+    }
+    </style>
+    """
+
+    # 渲染组件
+    if nodes and edges:
+        with st.container():
+            # 注入自定义样式
+            st.markdown(LEGEND_CSS, unsafe_allow_html=True)
+            
+            # 现代极简图例
+            st.markdown(f"""
+            <div class="legend-card">
+                <div class="legend-item">
+                    <div class="legend-marker" style="background:#4ECDC4;"></div>
+                    <span>地名</span>
+                </div>
+                <div class="legend-item">
+                    <div class="legend-marker" style="background:#FF6B6B;"></div>
+                    <span>机构名</span>
+                </div>
+                <div class="legend-item">
+                    <div class="legend-marker" style="background:#45B7D1;"></div>
+                    <span>人名</span>
+                </div>
+                <div class="legend-item">
+                    <div style="width:18px;height:2px;background:#94A3B8;margin-right:12px;"></div>
+                    <span>共现关系</span>
+                </div>
+            </div>
+            """, unsafe_allow_html=True)
+
+            # 渲染图谱
+            agraph(nodes=nodes, 
+                  edges=edges, 
+                  config=config)
+    else:
+        st.warning("🌌 未检测到实体网络，尝试输入更多文本内容", icon="⚠️")
+
+# 新增辅助函数保持颜色一致性
+def node_color(entity_type):
+    """现代配色方案"""
+    color_mapping = {
+        '人名': '#45B7D1',    # 柔和蓝
+        '地名': '#4ECDC4',    # 薄荷绿
+        '机构名': '#FF6B6B'  # 珊瑚红
+    }
+    return color_mapping.get(entity_type, '#A9A9A9')
+
+if __name__ == '__main__':
+    # 读取CSV文件
+    df = pd.read_csv('../data/jiangxi_news.csv')  # 注意路径斜杠
+
+    show_ner(df, '标题')
+
+    # 提取实体
+    # result = extract_top_entities(df, '标题')
+
+    # 获取三个列表
+    # top_locations = result["地名"]
+    # top_organizations = result["机构名"]
+    # top_persons = result["人名"]
+
+    # print("地名TOP6:", top_locations)
+    # print("机构名TOP6:", top_organizations)
+    # print("人名TOP6:", top_persons)

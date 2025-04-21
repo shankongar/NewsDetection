@@ -15,10 +15,14 @@ from reportlab.lib import colors
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from io import BytesIO
-import re
+import re, requests
 import pandas as pd
+import numpy as np
 import folium
 import folium.plugins
+from geopy.geocoders import Nominatim
+from folium.features import GeoJsonTooltip
+
 
 # PDF:注册中文字体（需提前准备字体文件）
 pdfmetrics.registerFont(TTFont('STKAITI', 'C:\Windows\Fonts\STKAITI.TTF'))
@@ -374,6 +378,168 @@ def create_jiangxi_map():
     # 添加工具
     folium.plugins.MousePosition().add_to(m)
     folium.plugins.Fullscreen().add_to(m)
+
+    return m
+
+# ================== 获取用户所在城市 ==================
+def get_user_city() -> str:
+    """通过IP地址解析用户所在城市（默认返回南昌）"""
+    try:
+        # 使用高精度免费API（限制1000次/日）
+        response = requests.get("https://ipapi.co/json/", timeout=3)
+        if response.status_code == 200:
+            data = response.json()
+            return data.get("city", "南昌")
+    except Exception as e:
+        print(f"IP定位失败: {str(e)}")
+    return "南昌"  # 默认值
+
+# ================== 动态创建地图 ==================
+def create_dynamic_map():
+    """创建根据用户位置动态调整的地图"""
+    # 获取城市坐标
+    geolocator = Nominatim(user_agent="risk_map_app")
+    location = geolocator.geocode(f"{get_user_city()}市, 江西省", country_codes="cn")
+    
+    # 设置地图中心（南昌为保底坐标）
+    center_point = [28.6845, 115.8878]
+    zoom_level = 7
+    if location:
+        center_point = [location.latitude, location.longitude]
+        zoom_level = 9  # 当定位到具体城市时放大视野
+
+    # 创建地图对象
+    m = folium.Map(
+        location=center_point,
+        zoom_start=zoom_level,
+        tiles="https://webrd02.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}",
+        attr="高德地图",
+        control_scale=True
+    )
+
+    # 添加江西省边界（使用阿里云GeoJSON）
+    folium.GeoJson(
+        "https://geo.datav.aliyun.com/areas_v3/bound/360000_full.json",
+        name="江西省边界",
+        style_function=lambda x: {
+            "color": "#ff0000",
+            "weight": 2,
+            "fillOpacity": 0.15
+        },
+        control=False
+    ).add_to(m)
+
+    # 添加工具组件
+    folium.plugins.MousePosition(position="bottomleft").add_to(m)
+    folium.plugins.Fullscreen(position="topright").add_to(m)
+    
+    return m
+
+
+# ================== 分级设色地图 ==================
+from folium.plugins import MeasureControl
+from branca.colormap import LinearColormap
+def create_choropleth_map(news_dict):
+    # 数据预处理
+    df = pd.DataFrame(list(news_dict.items()), columns=["city", "count"])
+
+    # 江西合法城市列表（带市后缀）
+    jiangxi_cities = ["南昌市", "九江市", "赣州市", "宜春市", "上饶市",
+                      "萍乡市", "鹰潭市", "新余市", "景德镇市", "吉安市", "抚州市"]
+
+    # 名称标准化处理
+    df["city"] = df["city"].str.replace("市", "").str.strip() + "市"
+    df = df[df["city"].isin(jiangxi_cities)]
+
+    # 创建基础地图
+    m = folium.Map(
+        location=[28.6845, 115.8878],
+        zoom_start=7,
+        tiles="https://webrd02.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}",
+        attr="高德地图",
+        control_scale=True,
+        # tiles=''
+    )
+
+    # 动态计算色阶范围
+    min_count = df["count"].min() if not df.empty else 0
+    max_count = df["count"].max() if not df.empty else 1
+    bins = list(np.linspace(min_count, max_count, 6)) if not df.empty else [0]
+
+    # 创建自定义色阶对象
+    colormap = LinearColormap(
+        colors=['#d7191c', '#fdae61', '#ffffbf', '#a6d96a', '#1a9641'],
+        vmin=min_count,
+        vmax=max_count,
+        caption='新闻事件数量'
+    )
+
+    # 添加分级设色层（调整透明度）
+    choropleth = folium.Choropleth(
+        geo_data="https://geo.datav.aliyun.com/areas_v3/bound/360000_full.json",
+        name="新闻热度分布",
+        data=df,
+        columns=["city", "count"],
+        key_on="feature.properties.name",
+        fill_color="RdYlGn_r",
+        fill_opacity=0.6,  # 调整透明度至0.6
+        line_opacity=0.4,
+        width=600,
+        threshold_scale=bins,
+        legend_name=None,  # 禁用默认图例
+        highlight=True
+    ).add_to(m)
+
+    # 添加交互式标签
+    choropleth.geojson.add_child(
+        folium.features.GeoJsonTooltip(
+            fields=["name"],
+            aliases=["城市："],
+            style=(
+                "font-family: 微软雅黑; font-size: 12px;"
+                "padding: 6px; border-radius: 4px;"
+                "background: rgba(255,255,255,0.8);"
+            )
+        )
+    )
+
+    # 外置色阶图例（右侧）
+    colormap.add_to(m)
+    colormap._repr_html_ = lambda: colormap._template.module.linear_legend(
+        colormap,
+        labels=[f"{b:.1f}" for b in bins]
+    )
+    colormap.get_root().html.add_child(
+        folium.Element(
+            f"""
+            <style>
+                .legend {{ 
+                    position: absolute;
+                    right: 200px;
+                    top: 10px;
+                    z-index: 1000;
+                    background: rgba(255,255,255,0.8);
+                    padding: 10px;
+                    border-radius: 5px;
+                }}
+            </style>
+            """
+        )
+    )
+
+    # 外置比例尺控件（底部居中）
+    MeasureControl(
+        position="bottomright",
+        primary_length_unit="kilometers",
+        active_color="#d9534f"
+    ).add_to(m)
+
+    # 图层控制（左侧）
+    folium.LayerControl(
+        position="bottomleft",
+        collapsed=True,
+        autoZIndex=True
+    ).add_to(m)
 
     return m
 

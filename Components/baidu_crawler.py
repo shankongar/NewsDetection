@@ -88,11 +88,13 @@ def parse_time(time_str):
 
 
 class JiangxiNewsCrawler:
-    def __init__(self, CSV_FILE):
+    def __init__(self, CSV_FILE, start_date=None, end_date=None):
         self.CSV_FILE = CSV_FILE
         self.existing_hashes = set()
         self._load_hashes()
         self.All_Num = 0
+        self.start_date = start_date
+        self.end_date = end_date
 
     def _load_hashes(self):
         """加载已有数据的哈希值"""
@@ -198,6 +200,14 @@ class JiangxiNewsCrawler:
                 ctime = parse_time(raw_time)
                 # print('ctime',ctime)
 
+                # try:
+                #     ctime_dt = datetime.strptime(ctime, "%Y-%m-%d %H:%M:%S")
+                #     if self.start_date and ctime_dt < self.start_date:
+                #         continue
+                #     if self.end_date and ctime_dt > self.end_date:
+                #         continue
+                # except:
+                #     continue
 
                 # 构建数据对象
                 news_item = {
@@ -280,6 +290,57 @@ def crawl_news(CSV_FILE = os.path.join(os.path.dirname(os.path.dirname(__file__)
 
     crawler = JiangxiNewsCrawler(CSV_FILE)
     crawler.crawl(max_pages = 2, params = params, mode = mode)
+
+def crawl_news_by_date(key_word, start_date, end_date, CSV_FILE=os.path.join(os.path.dirname(os.path.dirname(__file__)), 'data/daily_search.csv'), mode='w'):
+    """爬取指定日期范围内的新闻"""
+    # 转换日期格式
+    if isinstance(start_date, str):
+        start_date = datetime.strptime(start_date, "%Y-%m-%d")
+    if isinstance(end_date, str):
+        end_date = datetime.strptime(end_date, "%Y-%m-%d")
+    
+    # 设置时间戳参数
+    if isinstance(key_word, str):
+        params = {
+            'tn': 'news',
+            'rtt': '4',
+            'bsst': '1',
+            'cl': '2',
+            'wd': key_word,
+            'medium': '0',
+        }
+    
+        # 添加百度时间筛选参数（gpc）
+        start_ts = int(start_date.timestamp())
+        end_ts = int(end_date.timestamp()) + 86399  # 包含当天23:59:59
+        params['gpc'] = f'stf%3D{start_ts}%2C{end_ts}%7Cstftype%3D2'
+
+        # 创建带日期过滤的爬虫实例
+        crawler = JiangxiNewsCrawler(CSV_FILE, start_date=start_date, end_date=end_date)
+        crawler.crawl(max_pages=2, params=params, mode=mode)
+
+    if isinstance(key_word, list):
+        for i, key in enumerate(key_word):
+            params = {
+                'tn': 'news',
+                'rtt': '4',
+                'bsst': '1',
+                'cl': '2',
+                'wd': key,
+               'medium': '0',
+            }
+            # 添加百度时间筛选参数（gpc）
+            start_ts = int(start_date.timestamp())
+            end_ts = int(end_date.timestamp()) + 86399  # 包含当天23:59:59
+            params['gpc'] = f'stf%3D{start_ts}%2C{end_ts}%7Cstftype%3D2'
+
+            # 创建带日期过滤的爬虫实例
+            crawler = JiangxiNewsCrawler(CSV_FILE, start_date=start_date, end_date=end_date)
+            if i == 0:
+                crawler.crawl(max_pages=2, params=params, mode=mode)
+            else:
+                crawler.crawl(max_pages=2, params=params, mode='a')
+
 
 
 # if __name__ == '__main__':
