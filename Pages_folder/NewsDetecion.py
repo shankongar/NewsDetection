@@ -30,14 +30,48 @@ def page_dect():
 
         st.markdown("""
         <style>
-        /* 样式保持不变 */
+        .stTextArea textarea {
+            border-radius: 10px;
+            padding: 15px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            border: 1px solid #e0e3e7;
+            transition: all 0.3s ease;
+        }
+        .stTextArea textarea:focus {
+            border-color: #00BFFF;
+            box-shadow: 0 4px 8px rgba(0,191,255,0.2);
+        }
+        .stButton button {
+            border-radius: 8px;
+            background: white;
+            color: #1E90FF;
+            font-weight: bold;
+            padding: 10px 20px;
+            border: 1px solid #1E90FF;
+            transition: all 0.3s ease;
+        }
+        .stButton button:hover {
+            transform: translateY(-2px);
+            background: linear-gradient(145deg, #00BFFF, #1E90FF);
+            color: white;
+            box-shadow: 0 4px 8px rgba(0,191,255,0.3);
+        }
+            box-shadow: 0 4px 8px rgba(255,255,255,0.3);
+        }
         </style>
         """, unsafe_allow_html=True)
+
 
         use_large_model = st.toggle(
             "大模型辅助分析",
             value=False,
             help="开启后，系统将利用大模型对新闻进行深度解析。"
+        )
+        
+        use_detect_model = st.toggle(
+            "来源判别分析",
+            value=False,
+            help="开启后，系统将对新闻是否由大模型生成进行判别。"
         )
 
         detection_content = ""
@@ -124,79 +158,170 @@ def page_dect():
                 }
                 st.session_state.history.insert(0, record)
                 
-                # 显示地图
-                st.subheader("地理位置溯源")
-                st.pydeck_chart(pdk.Deck(
-                    map_style="mapbox://styles/mapbox/streets-v11",
-                    layers=[pdk.Layer(
-                        "ScatterplotLayer",
-                        data=pd.DataFrame({
-                            'lat': [28.68, 25.83],
-                            'lon': [115.85, 114.93],
-                            'size': [50, 30]
-                        }),
-                        get_position=["lon", "lat"],
-                        get_radius="size",
-                        pickable=True
-                    )]
-                ))
             else:
                 st.warning("请先输入检测内容或上传图片！")
 
     with tab2:  # 辟谣专区
-        st.subheader("近期辟谣信息")
+        # ================ 数据预处理 ================
+        # 创建数据副本防止污染原始数据
+        processed_data = radar_RTnews.copy()
 
+        # 处理时间字段
+        if 'ctime' in processed_data.columns:
+            processed_data['ctime'] = pd.to_datetime(
+                processed_data['ctime'], 
+                errors='coerce', 
+                format='%Y-%m-%d %H:%M:%S'  # 根据实际格式调整
+            )
+        
+        # 处理文本字段
+        text_fields = ['title', 'summary', 'source']
+        for field in text_fields:
+            if field in processed_data.columns:
+                # 转换类型并处理空值
+                processed_data[field] = (
+                    processed_data[field]
+                    .astype(str)
+                    .replace(['nan', 'None', 'NaT'], '暂无信息')
+                    .fillna('暂无信息')
+                )
+
+        # ================ 样式定义 ================
+        st.markdown("""
+            <style>
+            /* 风险标签样式 */
+            .risk-tag {
+                padding: 0.2rem 0.8rem;
+                border-radius: 1rem;
+                font-size: 0.85rem;
+                font-weight: 500;
+            }
+            .high-risk { background: #ff4b4b; color: white; }
+            .medium-risk { background: #ffa600; color: white; }
+            .low-risk { background: #ffd79c; color: #666; }
+            
+            /* 新闻卡片样式 */
+            .news-card {
+                border-left: 3px solid #ff6b6b;
+                padding-left: 1.2rem;
+                margin: 1.2rem 0;
+                transition: transform 0.2s;
+            }
+            .news-card:hover {
+                transform: translateX(5px);
+            }
+            
+            /* 按钮悬停效果 */
+            .detail-btn {
+                transition: all 0.3s !important;
+            }
+            .detail-btn:hover {
+                background: #ff4444 !important;
+                box-shadow: 0 2px 6px rgba(255,107,107,0.3);
+            }
+            </style>
+        """, unsafe_allow_html=True)
 
         # ================ 实时新闻流 ================
-        with st.expander("📰 实时新闻流（点击展开/折叠）", expanded = True):
-            news_data = radar_RTnews.copy()
-
-            # 滚动新闻条
+        st.subheader("🚨 实时风险新闻监测", divider="red")
+        
+        with st.expander("📢 展开实时新闻流", expanded=True):
             from Components.scroll_news import risk_scroll_banner
-            risk_scroll_banner(news_data)
+            risk_scroll_banner(processed_data)
 
-            # 数据框美化
+            # 新闻条目展示
+            for idx, row in processed_data.iterrows():
+                with st.container():
+                    # 风险等级样式映射
+                    risk_style = {
+                        "高危": "high-risk",
+                        "中危": "medium-risk",
+                        "低危": "low-risk"
+                    }.get(row.get("风险等级", "低危"), "low-risk")
 
-            st.dataframe(
-                # news_data[['title', 'summary', 'ctime', 'source', '风险等级']]
-                news_data[['title', 'url', '风险等级']]
-                .style
-                .applymap(lambda x: "background: #FFE5E5" if x == "高危" else "background: #FFF7E6"),
-                # .format({'ctime': lambda x: x.strftime("%Y-%m-%d %H:%M")}),
-                column_config = {
-                    "title": "新闻标题",
-                    # "summary": "内容摘要",
-                    # "ctime": st.column_config.DatetimeColumn("发布时间", format = "YYYY-MM-DD HH:mm"),
-                    # "source": "来源媒体",
-                    "url": st.column_config.LinkColumn("详情链接"),
-                    "风险等级": st.column_config.SelectboxColumn("风险级别", options = ["高危", "中危", "低危"])
-                },
-                hide_index = True,
-                use_container_width = True
-            )
+                    # 安全处理时间显示
+                    time_display = (
+                        row["ctime"].strftime("%Y-%m-%d %H:%M") 
+                        if pd.notnull(row.get("ctime")) 
+                        else "时间未知"
+                    )
+
+                    st.markdown(f"""
+                    <div class="news-card">
+                        <div style="display: flex; align-items: center; gap: 1rem; margin-bottom: 0.8rem;">
+                            <span class="risk-tag {risk_style}">{row.get("风险等级", "低危")}</span>
+                            <div style="flex: 1; min-width: 0;">
+                                <h3 style="margin: 0; color: #333; 
+                                        white-space: nowrap; 
+                                        overflow: hidden; 
+                                        text-overflow: ellipsis;">
+                                    {row["title"]}
+                                </h3>
+                            </div>
+                        </div>
+                        <div style="display: flex; justify-content: space-between; align-items: center;">
+                            <a href="{row["url"]}" target="_blank" 
+                            style="color: #ff6b6b; text-decoration: none;
+                                    font-size: 0.95rem;">
+                                → 查看完整报道
+                            </a>
+                            <span style="color: #888; font-size: 0.9rem;">
+                                {time_display}
+                            </span>
+                        </div>
+                    </div>
+                    """, unsafe_allow_html=True)
 
         # ================ 近期辟谣 ================
-        st.markdown(
-            '<div style="border-left: 4px solid #FF6B6B; padding-left: 1rem; margin: 2rem 0;">'
-            '<h3>🚫 近期辟谣</h3>'
-            '</div>',
-            unsafe_allow_html = True
-        )
-        rumor_data = radar_RTnews[['title', 'summary', 'ctime', 'url']]
-        st.dataframe(
-            rumor_data.style.apply(
-                lambda x: ['background: #FFF5F5' if x.name % 2 == 0 else '' for _ in x],
-                axis = 1
-            ),
-            column_config = {
-                "title": "谣言标题",
-                "summary": "辟谣说明",
-                "ctime": "发布时间",
-                "url": st.column_config.LinkColumn("详情链接")
-            },
-            hide_index = True,
-            use_container_width = True
-        )
+        st.subheader("📢 已核实辟谣信息", divider="red")
+        
+        for idx, row in processed_data.iterrows():
+            with st.container():
+                # 安全处理内容
+                safe_title = str(row["title"])[:20].replace("<", "＜").replace(">", "＞") + ("..." if len(str(row["title"])) > 20 else "")
+                safe_summary = str(row["summary"])[:50].replace("<", "＜").replace(">", "＞") + ("..." if len(str(row["summary"])) > 50 else "")
+                
+                st.markdown(f"""
+                <div style="padding:1.2rem; margin:0.8rem 0; border-radius:8px; background:#FFF5F5;">
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                        <!-- 左侧文字内容 -->
+                        <div style="flex:1; margin-right:1.5rem;">
+                            <div style="font-size:1.1rem; color:#333; 
+                                white-space:nowrap; 
+                                overflow:hidden;
+                                text-overflow:ellipsis;">
+                                {safe_title}
+                            </div>
+                            <div style="color:#666; margin:0.5rem 0;
+                                display:-webkit-box;
+                                -webkit-line-clamp:2;
+                                -webkit-box-orient:vertical;
+                                overflow:hidden;">
+                                {safe_summary}
+                            </div>
+                            <div style="color:#999; font-size:0.85rem;">
+                                <span>{row["ctime"].strftime("%Y-%m-%d %H:%M")}</span>
+                                <span style="margin:0 0.5rem;">|</span>
+                                <span>{row.get("source", "未知来源")}</span>
+                            </div>
+                            <a href="{row["url"]}" 
+                                target="_blank"
+                                style="display: inline-flex;
+                                    align-items: center;       
+                                    padding: 0.5rem 1.2rem;   
+                                    border-radius: 25px;
+                                    background: #ff6b6b;
+                                    color: white;
+                                    text-decoration: none !important;
+                                    white-space: nowrap;
+                                    transition: all 0.3s;
+                                    border: 1px solid #ff5555;">
+                                    查看详情
+                            </a>
+                        </div>
+                    </div>
+                </div>
+                """, unsafe_allow_html=True)
 
     with tab3:
         st.subheader("检测历史")
@@ -208,11 +333,11 @@ def page_dect():
                     col1, col2 = st.columns([3, 1])
                     with col1:
                         st.markdown(f"""
-                        ​**检测内容摘要**
-                        `{record['content']}`
+                        **检测内容摘要**
+                            `{record['content']}`
                         
-                        ​**分析模式**
-                        {"大模型分析" if record['use_llm'] else "基础分析"}
+                        **分析模式**
+                            `{"大模型分析" if record['use_llm'] else "基础分析"}`
                         """)
                     with col2:
                         if record['result'].get('error'):

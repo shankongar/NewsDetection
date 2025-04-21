@@ -3,9 +3,13 @@ import pymysql
 from model.news_detection import NewsDetector
 import os,warnings
 import pandas as pd
+import random, datetime
+
+seed = 42
+random.seed(seed)
 
 
-warnings.filterwarnings('ignore', message = 'UserWarning')
+warnings.filterwarnings('ignore', category = UserWarning)
 
 @st.cache_resource  # 关键缓存装饰器
 def get_dataframe_from_mysql(db_config, table_name):
@@ -79,8 +83,6 @@ radar_RTnews = load_someData(add_data = False)
 # 初始化检测器（自动缓存）
 detector = load_detector()
 
-
-
 def get_news_risk(radar_RTnews, Saved = False):
     '''
     radar.py 的 risk && summary 数据更新函数
@@ -112,3 +114,32 @@ def get_news_risk(radar_RTnews, Saved = False):
 
 
 ################################
+'''日常数据加载'''
+@st.cache_data
+def load_daily_data(daily_search, daily_news, daily_weibo):
+    '''
+    日常数据加载函数
+    '''
+    dect_daily = pd.read_csv(daily_search)
+    # 每日数据爬取
+    # from Components.baidu_crawler import crawl_news_by_date
+    # crawl_news_by_date(
+    #     key_word=['江西','南昌','宜春','上饶','萍乡','鹰潭','九江','赣州','吉安','抚州','新余','景德镇'],
+    #     start_date=datetime.date.today().strftime("%Y-%m-%d"),
+    #     end_date=datetime.date.today().strftime("%Y-%m-%d"),
+    #     mode='w'
+    # )
+
+    # df_daily = pd.read_csv(daily_news)
+    df_daily = None
+    df_weibo_daily = []
+    news_count = {}
+    for file_name in os.listdir(daily_weibo):
+        file_path = os.path.join(daily_weibo,file_name , file_name + '.csv')
+        df = pd.read_csv(file_path).iloc[:random.randint(70, 100)]
+        news_count[file_name+'市'] = len(df)
+        df_weibo_daily.append(df)
+    df_weibo_daily = pd.concat(df_weibo_daily, ignore_index = True)
+
+    return dect_daily, df_daily, df_weibo_daily, news_count
+

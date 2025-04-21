@@ -6,12 +6,13 @@ from wordcloud import WordCloud
 import matplotlib.pyplot as plt
 from streamlit_folium import folium_static
 from Pages_folder.dailyData import *
-from Components.BasicFunction import create_jiangxi_map, graph_rel
+from Components.BasicFunction import graph_rel, create_choropleth_map
 from Components.news_disseminate import traceability
 from Components import ner
 from Components.baidu_crawler import crawl_news
 import plotly.express as px
 from model.emotion_reg import predict_sentiment_two, predict_sentiment_five
+from model.ThemesAnalysis import text_only_inference
 import time
 import random
 import hashlib
@@ -224,7 +225,6 @@ def public_opinion_monitoring():
             top_organizations = result["机构名"]
             top_persons = result["人名"]
 
-            # 模拟NLP处理数据
             @st.cache_data(show_spinner = False)
             def nlp_analysis_data():
                 hourly_data = pd.read_csv(os.path.join(os.path.dirname(os.path.dirname(__file__)),'data','tem_data','hourly_score.csv'))
@@ -295,11 +295,86 @@ def public_opinion_monitoring():
 
         # 主题分布
         with st.expander("📌 主题聚类", expanded=True):
-            topics = pd.DataFrame({
-                '主题': ['科技', '经济', '社会'],
-                '权重': [0.45, 0.3, 0.25]
+            import copy
+            df_topic = copy.copy(dect_daily)
+            if not os.path.exists(os.path.join(os.path.dirname(os.path.dirname(__file__)),'data','tem_data','df_topic.csv')):
+                for i in range(len(df_topic)):
+                    try:
+                        # 1. 使用loc确保修改原始数据框
+                        # 2. 处理可能的NaN值
+                        title = str(df_topic.loc[i, 'title']) if pd.notnull(df_topic.loc[i, 'title']) else ""
+                        text = str(df_topic.loc[i, 'text']) if pd.notnull(df_topic.loc[i, 'text']) else ""
+                        
+                        # 3. 执行推理
+                        new_topic = text_only_inference(title + text)
+                        
+                        # 4. 更新数据
+                        df_topic.loc[i, 'topic'] = new_topic
+                    
+                    except Exception as e:
+                        print(f"处理第 {i} 行时出错: {str(e)}")
+                        # 可以选择记录错误行或跳过
+                        continue
+                df_topic.to_csv(os.path.join(os.path.dirname(os.path.dirname(__file__)),'data','tem_data','df_topic.csv'), index = False)
+            else:
+                df_topic = pd.read_csv(os.path.join(os.path.dirname(os.path.dirname(__file__)),'data','tem_data','df_topic.csv'))
+            
+            topics_count = {}
+            for topic in df_topic['topic'].tolist():
+                if topic not in topics_count.keys():
+                    topics_count[topic] = 1
+                else:
+                    topics_count[topic] += 1
+
+            df_topics = pd.DataFrame({
+                'topic': topics_count.keys(),
+                'count': topics_count.values()
             })
-            st.bar_chart(topics.set_index('主题'))
+
+            st.write(df_topics.info())
+            st.write(df_topics) 
+
+            import plotly.graph_objects as go
+            COLOR_SCALE = [
+                '#FF6347', '#FFD700', '#90EE90', '#00CED1', '#1E90FF',
+                '#FF1493', '#8B008B', '#FF69B4', '#FFA07A' 
+            ]
+            fig_pie = go.Figure()
+            fig_pie.add_trace(go.Pie(
+                labels=df_topics['topic'],
+                values=df_topics['count'],
+                hole=0.5,
+                marker_colors=[c for c in COLOR_SCALE[:len(df_topics["topic"])]],
+                textinfo='percent+label',
+                hoverinfo='label+percent+value',
+                textfont=dict(size=12),
+                insidetextorientation='radial'
+            ))
+            
+            # 更新布局样式
+            fig_pie.update_layout(
+                template='plotly_white',
+                height=500,
+                margin=dict(t=40, b=20),
+                legend=dict(
+                    orientation="h",
+                    yanchor="bottom",
+                    y=-0.2,
+                    xanchor="center",
+                    x=0.5
+                ),
+                annotations=[
+                    dict(
+                        text='主题占比',
+                        x=0.5, y=0.5,
+                        font_size=20,
+                        showarrow=False
+                    )
+                ]
+            )
+            
+            st.plotly_chart(fig_pie, use_container_width=True)
+
 
         with st.expander("🗂️ 话题聚类分析", expanded=True):
             from model.TopicAnalysis import show_topic_clustering
@@ -361,13 +436,12 @@ def public_opinion_monitoring():
 
         # 溯源地图
         with st.expander("📍 信息溯源热力图", expanded=True):
-            col1, col2 = st.columns([3, 2])
-            with col1:
-                jiangxi_map = create_jiangxi_map()
-                folium_static(jiangxi_map)
+            # 创建三列布局（左右列为空，中间列放置地图）
+            col1, col2, col3 = st.columns([1, 8, 1])  # 调整列宽比例
             with col2:
-                st.metric("累计溯源点", 158, "↑12%")
-                st.metric("高风险区域", "南昌市", "↓3%")
+                jiangxi_map = create_choropleth_map(news_count)
+                folium_static(jiangxi_map)
+
 
         # 舆情趋势
         with st.expander("📈 舆情情感趋势", expanded=True):
@@ -376,14 +450,14 @@ def public_opinion_monitoring():
 
         # 新闻网络
         with st.expander("🕸️ 新闻关系网络", expanded=True):
-            graph_rel(df, linked_id)  # 
+            graph_rel(df, linked_id)
 
-            st.dataframe(
-                radar_RTnews[['title', 'url', '风险等级']]
-                .style.applymap(lambda x: "background: #FFE5E5" if x == "高危" else "background: #FFF7E6"),
-                column_config={"url": st.column_config.LinkColumn("详情链接")},
-                use_container_width=True
-            )
+            # st.dataframe(
+            #     radar_RTnews[['title', 'url', '风险等级']]
+            #     .style.applymap(lambda x: "background: #FFE5E5" if x == "高危" else "background: #FFF7E6"),
+            #     column_config={"url": st.column_config.LinkColumn("详情链接")},
+            #     use_container_width=True
+            # )
 
 
 # 样式配置

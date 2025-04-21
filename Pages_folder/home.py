@@ -1,10 +1,14 @@
 import pydeck as pdk
 from streamlit_folium import folium_static
 from Pages_folder.dailyData import *
-
+import datetime
 
 
 def page_home():
+    # 初始化session_state存储历史记录
+    if 'history' not in st.session_state:
+        st.session_state.history = []
+
     # 标题（左对齐）
     st.markdown('<h1 class="title" style="font-family: 楷体;">🛡️ 新闻可信度检测平台</h1>', unsafe_allow_html = True)
     
@@ -44,28 +48,7 @@ def page_home():
         """.format(len(radar_RTnews[radar_RTnews['风险等级'] == '高危'])), unsafe_allow_html = True)
 
     from Components import scroll_news
-    st.markdown(
-        '''
-        <h3 style="
-            color: #FF0000; 
-            background-color: #FFEBEE; 
-            padding: 12px;
-            border-radius: 8px;
-            border-left: 6px solid #FF5252;
-            box-shadow: 0 2px 4px rgba(255,82,82,0.2);
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            padding-left: 20px;
-            padding-top: 20px;
-            margin-top: 20px;
-            margin-bottom: 20px;
-        ">
-            <span>📰 高危新闻播报</span>
-        </h3>
-        ''', 
-        unsafe_allow_html=True
-    )
+    st.subheader("🚨 实时风险新闻")
     scroll_news.risk_scroll_banner(radar_RTnews, showItem = 'high')
 
     # 卡片与分栏之间的间距
@@ -93,15 +76,32 @@ def page_home():
                         st.warning("⚠️ 请输入有效的新闻内容")
                     else:
                         with st.spinner("🔍 分析中..."):
-                            # 假设 detector.predict 是一个模拟函数
-                            st.session_state.result = {"label": 0, "confidence": 0.95,
-                                                       "prob_real": 0.95, "prob_fake": 0.05}
-                # st.markdown('</div>', unsafe_allow_html = True)
+                            st.session_state.result = detector.predict(input_text)
+                        
+                        _result = {
+                                'verdict': "❌​ 虚假新闻" if st.session_state.result["label"] == 1 else "✅ 真实新闻",          # 判定结果标签
+                                'confidence': st.session_state.result['confidence'],       # 置信度数值
+                                'prob_real': st.session_state.result["prob_real"], 
+                                'prob_fake': st.session_state.result["prob_fake"],
+                                'analysis': None,  # 大模型分析结果
+                                'highlight': None
+                            }
 
-            # 左下象限：实时警报
+                        record = {
+                                "timestamp": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                                "mode": '文本快速检测',
+                                "content": input_text[:100] + "...",
+                                "result": _result,
+                                "use_llm": False
+                            }
+                        st.session_state.history.insert(0, record)
+                st.markdown('</div>', unsafe_allow_html = True)
+
+            # 左下象限：实时新闻
             with st.container(height = 450):
                     from Components import scroll_news
-                    scroll_news.vertical_scroll_box(df['title'])
+                    # scroll_news.vertical_scroll_box(df['title'], df['url'])
+                    scroll_news.vertical_scroll_box(dect_daily['title'], dect_daily['url'])
 
         # 第二列：右上-检测结果，右下-风险地图
         with col2:
@@ -113,7 +113,7 @@ def page_home():
                     result = st.session_state.result
                     st.markdown('<h3 style="font-family: 楷体;">📑 检测结果</h3>', unsafe_allow_html = True)
 
-                    label_type = "❌ ​**虚假新闻**" if result["label"] == 1 else "✅ ​**真实新闻**"
+                    label_type = "❌ 虚假新闻" if result["label"] == 1 else "✅ 真实新闻"
                     confidence = result["confidence"]
 
                     result_col1, result_col2 = st.columns([1, 1])
@@ -136,8 +136,9 @@ def page_home():
             # 右下象限：风险地图
             with st.container(height = 450):
                 st.markdown('<h2 style="font-family: 楷体;">🌍 风险地图</h2>', unsafe_allow_html = True)
-                from Components.BasicFunction import create_jiangxi_map
+                from Components.BasicFunction import create_jiangxi_map, create_dynamic_map
                 jiangxi_map = create_jiangxi_map()
+                # jiangxi_map = create_dynamic_map()
                 folium_static(jiangxi_map, width = 450, height = 350)
 
         # 添加自定义CSS样式
