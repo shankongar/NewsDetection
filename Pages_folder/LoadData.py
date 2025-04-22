@@ -136,6 +136,63 @@ def load_daily_data(daily_search, daily_news, daily_weibo):
 
     return dect_daily, df_daily, df_weibo_daily, news_count
 
+
+'''刷新每日数据'''
+# 话题
+@st.cache_data
+def refresh_daily_topics(dect_daily, _text_only_inference, update = True):
+    df_topic = dect_daily.copy()
+    if update:
+        for i in range(len(df_topic)):
+            try:
+                # 1. 使用loc确保修改原始数据框
+                # 2. 处理可能的NaN值
+                title = str(df_topic.loc[i, 'title']) if pd.notnull(df_topic.loc[i, 'title']) else ""
+                text = str(df_topic.loc[i, 'text']) if pd.notnull(df_topic.loc[i, 'text']) else ""
+                
+                # 3. 执行推理
+                new_topic = _text_only_inference(title + text)
+                
+                # 4. 更新数据
+                df_topic.loc[i, 'topic'] = new_topic
+            
+            except Exception as e:
+                print(f"处理第 {i} 行时出错: {str(e)}")
+                # 可以选择记录错误行或跳过
+                continue
+        df_topic.to_csv(os.path.join(os.path.dirname(os.path.dirname(__file__)),'data','daily_data_folder','df_topic.csv'), index = False)
+    else:
+        df_topic = pd.read_csv(os.path.join(os.path.dirname(os.path.dirname(__file__)),'data','daily_data_folder','df_topic.csv'))
+    
+    topics_count = {}
+    for topic in df_topic['topic'].tolist():
+        if topic not in topics_count.keys():
+            topics_count[topic] = 1
+        else:
+            topics_count[topic] += 1
+
+    df_topics = pd.DataFrame({
+        'topic': topics_count.keys(),
+        'count': topics_count.values()
+    })
+
+    return df_topics    # pd.DataFrame({'topic': topics_count.keys(), 'count': topics_count.values()})
+
+# 情感
+@st.cache_data
+def refresh_daily_sentiment():
+    pass
+
+# 风险
+@st.cache_data
+def refresh_daily_risk():
+    pass
+
+# 实体
+@st.cache_data
+def refresh_daily_entity():
+    pass
+
 # 初始化新闻真假检测器
 detector = load_detector()
 text_detector = load_text_detector()

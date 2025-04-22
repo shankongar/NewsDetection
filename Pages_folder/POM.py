@@ -5,22 +5,65 @@ import pydeck as pdk
 from wordcloud import WordCloud
 import matplotlib.pyplot as plt
 from streamlit_folium import folium_static
-from Pages_folder.dailyData import *
+from Pages_folder.dailyData import df, df_daily_topics, news_count, radar_RTnews, dect_daily, df_weibo, linked_id
+from Pages_folder.dailyData import refresh_daily_topics
 from Components.BasicFunction import graph_rel, create_choropleth_map
 from Components.news_disseminate import traceability
 from Components import ner
 from Components.baidu_crawler import crawl_news
 import plotly.express as px
 from model.emotion_reg import predict_sentiment_two, predict_sentiment_five
-from model.ThemesAnalysis import text_only_inference
 import time
 import random
 import hashlib
 import os
 
+'''
+代替换数据:
+1. visualize_ner_results(analysis_data) 中的 top_locations 数据
+'''
+
 
 # 设置随机种子
 random.seed(42)
+
+# 深度语义分析数据
+@st.cache_data(show_spinner = False)
+def nlp_analysis_data(df, column_name = 'title'):
+                # 提取实体
+    result = ner.extract_top_entities(df, column_name)
+
+    # 新增：实体分类统计
+    category_stats = ner.entity_category_statistics(df, column_name)
+
+    # 新增：实体文本提取
+    entity_texts = ner.extract_entity_texts(df, column_name)
+
+    # 获取三个列表
+    top_locations = result["地名"]
+    top_organizations = result["机构名"]
+    top_persons = result["人名"]
+
+    hourly_data = pd.read_csv(os.path.join(os.path.dirname(os.path.dirname(__file__)),'data','tem_data','hourly_score.csv'))
+    hours = hourly_data['hour'].tolist()
+    scores = hourly_data['score'].tolist()
+    sentiment_score = []
+    for h in range(24):
+        if h in hours:
+            sentiment_score.append(hourly_data[hourly_data['hour'] == h]['score'].values[0])
+        else:
+            sentiment_score.append((sentiment_score[h-1] + sentiment_score[h-2]) / 2)
+    return {
+        "entities": {
+            "LOC": [loc[0] for loc in top_locations],
+            "ORG": [org[0] for org in top_organizations],
+            "PER": [per[0] for per in top_persons]
+        },
+        "topics": {df_daily_topics['topic'][i]: int(df_daily_topics['count'][i]) for i in range(len(df_daily_topics))},
+        # "sentiment": np.random.normal(0.6, 0.1, 24),
+        "sentiment": sentiment_score
+    }
+
 
 # 实体识别与分析可视化
 def visualize_ner_results(analysis_data):
@@ -211,47 +254,8 @@ def public_opinion_monitoring():
         
         # 实体识别
         with st.expander("🔍 命名实体识别", expanded=True):
-            # 提取实体
-            result = ner.extract_top_entities(df, 'title')
 
-            # 新增：实体分类统计
-            category_stats = ner.entity_category_statistics(df, 'title')
-
-            # 新增：实体文本提取
-            entity_texts = ner.extract_entity_texts(df, 'title')
-
-            # 获取三个列表
-            top_locations = result["地名"]
-            top_organizations = result["机构名"]
-            top_persons = result["人名"]
-
-            @st.cache_data(show_spinner = False)
-            def nlp_analysis_data():
-                hourly_data = pd.read_csv(os.path.join(os.path.dirname(os.path.dirname(__file__)),'data','tem_data','hourly_score.csv'))
-                hours = hourly_data['hour'].tolist()
-                scores = hourly_data['score'].tolist()
-                sentiment_score = []
-                for h in range(24):
-                    if h in hours:
-                        sentiment_score.append(hourly_data[hourly_data['hour'] == h]['score'].values[0])
-                    else:
-                        sentiment_score.append((sentiment_score[h-1] + sentiment_score[h-2]) / 2)
-                return {
-                    "entities": {
-                        "LOC": [loc[0] for loc in top_locations],
-                        "ORG": [org[0] for org in top_organizations],
-                        "PER": [per[0] for per in top_persons]
-                    },
-                    "topics": {
-                        "医疗": 0.32,
-                        "教育": 0.28,
-                        "灾害": 0.25
-                    },
-                    # "sentiment": np.random.normal(0.6, 0.1, 24),
-                    "sentiment": sentiment_score
-                }
-
-            analysis_data = nlp_analysis_data()
+            analysis_data = nlp_analysis_data(df, column_name = 'title')
 
             visualize_ner_results(analysis_data)
 
@@ -282,7 +286,6 @@ def public_opinion_monitoring():
             ).generate(text)
 
             # 配置matplotlib显示
-            plt.figure(figsize=(10, 5))
             plt.imshow(wordcloud, interpolation='bilinear')
             plt.axis('off')
             
@@ -295,44 +298,8 @@ def public_opinion_monitoring():
 
         # 主题分布
         with st.expander("📌 主题聚类", expanded=True):
-            import copy
-            df_topic = copy.copy(dect_daily)
-            if not os.path.exists(os.path.join(os.path.dirname(os.path.dirname(__file__)),'data','tem_data','df_topic.csv')):
-                for i in range(len(df_topic)):
-                    try:
-                        # 1. 使用loc确保修改原始数据框
-                        # 2. 处理可能的NaN值
-                        title = str(df_topic.loc[i, 'title']) if pd.notnull(df_topic.loc[i, 'title']) else ""
-                        text = str(df_topic.loc[i, 'text']) if pd.notnull(df_topic.loc[i, 'text']) else ""
-                        
-                        # 3. 执行推理
-                        new_topic = text_only_inference(title + text)
-                        
-                        # 4. 更新数据
-                        df_topic.loc[i, 'topic'] = new_topic
-                    
-                    except Exception as e:
-                        print(f"处理第 {i} 行时出错: {str(e)}")
-                        # 可以选择记录错误行或跳过
-                        continue
-                df_topic.to_csv(os.path.join(os.path.dirname(os.path.dirname(__file__)),'data','tem_data','df_topic.csv'), index = False)
-            else:
-                df_topic = pd.read_csv(os.path.join(os.path.dirname(os.path.dirname(__file__)),'data','tem_data','df_topic.csv'))
-            
-            topics_count = {}
-            for topic in df_topic['topic'].tolist():
-                if topic not in topics_count.keys():
-                    topics_count[topic] = 1
-                else:
-                    topics_count[topic] += 1
 
-            df_topics = pd.DataFrame({
-                'topic': topics_count.keys(),
-                'count': topics_count.values()
-            })
-
-            st.write(df_topics.info())
-            st.write(df_topics) 
+            df_topics = refresh_daily_topics(dect_daily=dect_daily, _text_only_inference=None, update = False)
 
             import plotly.graph_objects as go
             COLOR_SCALE = [
