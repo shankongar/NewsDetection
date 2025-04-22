@@ -61,18 +61,19 @@ def page_dect():
         </style>
         """, unsafe_allow_html=True)
 
-
-        use_large_model = st.toggle(
-            "大模型辅助分析",
-            value=False,
-            help="开启后，系统将利用大模型对新闻进行深度解析。"
-        )
-        
-        use_detect_model = st.toggle(
-            "来源判别分析",
-            value=False,
-            help="开启后，系统将对新闻是否由大模型生成进行判别。"
-        )
+        btn_c1, btn_c2 = st.columns([1, 1])
+        with btn_c1:
+            use_large_model = st.toggle(
+                "大模型辅助分析",
+                value=False,
+                help="开启后，系统将利用大模型对新闻进行深度解析。"
+            )
+        with btn_c2:
+            use_detect_model = st.toggle(
+                "来源判别分析",
+                value=False,
+                help="开启后，系统将对新闻是否由大模型生成进行判别。"
+            )
 
         detection_content = ""
 
@@ -142,6 +143,8 @@ def page_dect():
             if detection_content.strip():
                 # 执行检测逻辑
                 result = text_anal(detection_content, detector, use_large_model)
+                if use_detect_model:  # 如果启用来源判别
+                    result['source'], result['source_prob'] = text_detector(detection_content)
                 
                 # 结果验证
                 if not isinstance(result, dict) or 'verdict' not in result:
@@ -154,7 +157,8 @@ def page_dect():
                     "mode": detection_mode,
                     "content": detection_content[:100] + "...",
                     "result": result,
-                    "use_llm": use_large_model
+                    "use_llm": use_large_model,
+                    'source': result.get('source', '未知')
                 }
                 st.session_state.history.insert(0, record)
                 
@@ -330,7 +334,7 @@ def page_dect():
         else:
             for idx, record in enumerate(st.session_state.history):
                 with st.expander(f"{record['timestamp']} - {record['mode']}"):
-                    col1, col2 = st.columns([3, 1])
+                    col1, col2, col3 = st.columns([5, 2, 3])
                     with col1:
                         st.markdown(f"""
                         **检测内容摘要**
@@ -340,6 +344,15 @@ def page_dect():
                             `{"大模型分析" if record['use_llm'] else "基础分析"}`
                         """)
                     with col2:
+                        if record['result'].get('error'):
+                            st.error("来源检测失败")
+                        else:
+                            st.metric(
+                                "来源可信度",
+                                record['source'],
+                                help=f"置信度 {record['result'].get('source_prob', 0):.2%}" 
+                            )
+                    with col3:
                         if record['result'].get('error'):
                             st.error("检测失败")
                         else:

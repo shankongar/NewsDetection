@@ -11,7 +11,7 @@ random.seed(seed)
 
 warnings.filterwarnings('ignore', category = UserWarning)
 
-@st.cache_resource  # 关键缓存装饰器
+@st.cache_resource  
 def get_dataframe_from_mysql(db_config, table_name):
     df_ = pd.DataFrame()
     try:
@@ -32,7 +32,7 @@ def get_dataframe_from_mysql(db_config, table_name):
         print(f"错误发生: {e}")
         return pd.DataFrame()  # 返回空 DataFrame
 
-@st.cache_data  # 关键缓存装饰器
+@st.cache_data   
 def load_someData(add_data = False):
     '''加载radar中的数据'''
     # 如果要增添新的数据
@@ -46,7 +46,7 @@ def load_someData(add_data = False):
     radar_RTnews = pd.read_csv(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'data/piyao_latest.csv'))
     return radar_RTnews
 
-@st.cache_resource  # 关键缓存装饰器
+@st.cache_resource  
 def load_detector():
     """带缓存的模型加载函数"""
     return NewsDetector(
@@ -70,18 +70,6 @@ db_config_weibo = {
     "database": "weibo"
 }
 
-# 从数据库中获取数据
-df = get_dataframe_from_mysql(db_config_jiangxi, table_name = 's_news')
-linked_id = get_dataframe_from_mysql(db_config_jiangxi, table_name = 'linked')
-
-# 微博数据
-df_weibo = get_dataframe_from_mysql(db_config_weibo, table_name ='weibo')
-
-# 江西雷达数据
-radar_RTnews = load_someData(add_data = False)
-
-# 初始化检测器（自动缓存）
-detector = load_detector()
 
 def get_news_risk(radar_RTnews, Saved = False):
     '''
@@ -111,7 +99,12 @@ def get_news_risk(radar_RTnews, Saved = False):
         radar_RTnews.to_csv(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'data/piyao_latest.csv'), index = False)
     return radar_RTnews
 
-
+# 文本生成来源检测器
+@st.cache_resource
+def load_text_detector():
+    """加载文本生成来源检测器"""
+    from model.detect_LLM import predict_text
+    return predict_text
 
 ################################
 '''日常数据加载'''
@@ -143,3 +136,6 @@ def load_daily_data(daily_search, daily_news, daily_weibo):
 
     return dect_daily, df_daily, df_weibo_daily, news_count
 
+# 初始化新闻真假检测器
+detector = load_detector()
+text_detector = load_text_detector()
