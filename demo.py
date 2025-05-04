@@ -13,8 +13,13 @@ st.set_page_config(
 from Pages_folder.home import *
 
 # 初始化会话状态
-if 'last_update' not in st.session_state:
-    st.session_state.last_update = datetime.datetime.now()
+if 'total_tasks' not in st.session_state:
+    st.session_state.total_tasks = 0  # 初始化任务数量为0
+    st.session_state.confidence = 0  # 初始化置信度为0
+    st.session_state.last_update = datetime.datetime.now()  # 初始化上次更新时间为当前时间
+
+st.session_state.total_tasks = len(dect_daily) + len(df_daily) + len(df_weibo_daily) + len(df)  # 目标检测数量
+st.session_state.confidence = (st.session_state.total_tasks - len(df)) / st.session_state.total_tasks  # 计算置信度
 
 # 自定义 CSS 样式，让看板更有质感
 st.markdown("""
@@ -110,12 +115,8 @@ with st.sidebar:
 
     # 今日数据统计
     st.subheader("📊 今日检测统计")
-    col1, col2 = st.columns(2)
-    with col1:
-        st.metric("今日检测数", f"{completed_tasks}/{total_tasks}", delta=f"+{random.randint(1, 5)}")
-    with col2:
-        st.metric("置信度", f"{random.uniform(85, 99):.2f}%", delta=f"+{random.uniform(0.1, 1.5):.2f}%")
-    st.progress(progress_percentage)
+    st.metric("总检测数", f"{st.session_state.total_tasks}")
+    st.metric("平均置信度", f'{round(st.session_state.confidence*100,2)}%')
     st.markdown("---")
 
     # 动态时间显示
@@ -130,7 +131,7 @@ with st.sidebar:
             🕒 系统时间：{st.session_state.last_update.strftime('%Y-%m-%d %H:%M')}
             </p>
             <p style='font-size:12px; color:#999; font-family:KaiTi;'>
-            © 2024 赣舆智鉴
+            © 2025 赣舆智鉴
             </p>
         </div>
     """, unsafe_allow_html=True)

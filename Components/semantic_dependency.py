@@ -79,20 +79,22 @@ tag.lower(): relation for tag, relation in {
 from pyvis.network import Network
 import networkx as nx
 import os
+import json
+from zhipuai import ZhipuAI
 from ltp import LTP
 import warnings
+import streamlit as st
 
-warnings.filterwarnings("ignore", category = FutureWarning)
-ltp = LTP(pretrained_model_name_or_path = os.path.join(os.path.dirname(os.path.dirname(__file__)),'model/ltp_base'), local_files_only = True)
-
+warnings.filterwarnings("ignore", category=FutureWarning)
+ltp = LTP(pretrained_model_name_or_path=os.path.join(os.path.dirname(os.path.dirname(__file__)), 'model/ltp_base'), local_files_only=True)
 
 def visualize_sdpg(sentence, cws, sdpg):
-    cws.insert(0,'root')
+    cws.insert(0, 'root')
     G = nx.DiGraph()
 
     # 添加节点（带索引校验）
     for idx in range(len(cws)):
-        G.add_node(idx, label = cws[idx], color = "#E8EAF6", level = idx)
+        G.add_node(idx, label=cws[idx], color="#E8EAF6", level=idx)
 
     # 添加边（带关系过滤）
     valid_edges = []
@@ -106,59 +108,157 @@ def visualize_sdpg(sentence, cws, sdpg):
     # 转换标签为中文
     for s, t, rel in valid_edges:
         rel_zh = semantic_role_map.get(rel.lower(), rel.lower())
-        G.add_edge(s, t, label = rel_zh, arrows = "to", color = "#5C6BC0")
+        G.add_edge(s, t, label=rel_zh, arrows="to", color="#5C6BC0")
 
-    # 创建网络对象（关键模板配置）
+    # 创建网络对象
     net = Network(
-        height = "770px",
-        width = "100%",
-        directed = True,
-        notebook = True,
+        height="770px",
+        width="100%",
+        directed=True,
+        notebook=True,
     )
-    net.from_nx(G)
-
-    # 生成HTML内容（非文件保存）
-    net = Network(height = "600px", width = "100%", directed = True, notebook = False)
     net.from_nx(G)
     return net.generate_html()
 
+def generate_rule_based_analysis(sdpg_data, cws):
+    """基于规则的语义分析生成"""
+    analysis = []
+    
+    # 提取核心谓词
+    root_edges = [e for e in sdpg_data if e[1] == 0]
+    if root_edges:
+        root_verb = cws[root_edges[0][0]]
+        analysis.append(f"句子核心谓语为【{root_verb}】，主要语义关系包括：")
 
-import streamlit as st
+    # 关键关系分类统计
+    relation_count = {}
+    for edge in sdpg_data:
+        rel = semantic_role_map.get(edge[2].lower(), edge[2])
+        relation_count[rel] = relation_count.get(rel, 0) + 1
 
+    # 生成统计说明
+    if relation_count:
+        analysis.append("语义角色分布：")
+        for rel, count in relation_count.items():
+            analysis.append(f"- {rel} 出现{count}次")
 
-# def main(sentence):
-#     st.title("语义分析可视化")
-#     result = ltp.pipeline(sentence, tasks = ["cws", "sdpg"])
-#     # print(result.sdpg)
-#     html_path = visualize_sdpg(sentence,result.cws[0],result.sdpg[0])
-#     # print(html_path)
-#     st.markdown(f'<iframe src="{html_path}" width=100% height=600></iframe>', unsafe_allow_html = True)
+    # 重点关系解释
+    for s, t, rel in sdpg_data:
+        rel_zh = semantic_role_map.get(rel.lower(), rel)
+        source_word = cws[s]
+        target_word = cws[t]
+        
+        if rel_zh == "施事关系":
+            analysis.append(f"【{source_word}】是动作【{target_word}】的发出者")
+        elif rel_zh == "受事关系":
+            analysis.append(f"【{source_word}】是动作【{target_word}】的承受者")
+        elif rel_zh == "时间角色":
+            analysis.append(f"时间信息【{source_word}】修饰事件【{target_word}】")
+
+    return analysis
+
+def generate_zhipu_analysis(sentence, sdpg_json):
+    """调用智谱AI生成解释"""
+    api_key = "your_api_key" 
+    
+    try:
+        client = ZhipuAI(api_key=api_key)
+        response = client.chat.completions.create(
+            model="glm-4-plus",
+            messages=[
+                {
+                    "role": "system",
+                    "content": "你是一个资深中文语言学家，擅长分析语义依存关系"
+                },
+                {
+                    "role": "user",
+                    "content": f"""
+                    请根据以下语义依存分析结果，用简洁的中文解释句子的结构及句子的关键信息：
+                    原句：{sentence}
+                    依存分析结果（JSON格式）：
+                    {json.dumps(sdpg_json, indent=2, ensure_ascii=False)}
+
+                    要求：
+                    1. 指出句子核心谓词
+                    2. 说明主要实体之间的关系及意义
+                    3. 分析特殊语义角色（如否定、时间等）的作用
+                    4. 提取出句子中的关键信息（如人名、地名、时间等），并且此部分尽量在50字以内
+                    5. 输出不超过300字
+                    """
+                }
+            ],
+            temperature=0.3
+        )
+        
+        if response.choices:
+            return response.choices[0].message.content
+        return "生成失败：无返回内容"
+        
+    except Exception as e:
+        print(f"智谱API调用异常：{str(e)}")
+        return f"分析生成失败：{str(e)}"
 
 def SDA(sentence):
     st.header('实体分析网络')
+    
     # 语义分析处理
-    result = ltp.pipeline(sentence, tasks = ["cws", "sdpg"])
+    result = ltp.pipeline(sentence, tasks=["cws", "sdpg"])
+    # print(result.cws)
+    cws = ['root'] + result.cws
+    
+    # 生成可视化
+    html_content = visualize_sdpg(sentence, cws, result.sdpg)
+    st.components.v1.html(html_content, height=650)
+    
+    # 文字说明部分
+    with st.expander("📝 语义分析说明", expanded=True):
+        # 转换数据格式
+        sdpg_json = [{
+            "source": cws[edge[1]],
+            "target": cws[edge[0]],
+            "relation": semantic_role_map.get(edge[2].lower(), edge[2])
+        } for edge in result.sdpg]
+        
+        # 生成两种说明
+        tab1, tab2 = st.tabs(["大模型释义", "规则分析"])
+        
+        with tab1:
+            with st.spinner("智谱AI分析中..."):
+                zhipu_analysis = generate_zhipu_analysis(sentence, sdpg_json)
+            st.write("#### 大模型解释")
+            if "API调用失败" in zhipu_analysis:
+                st.error(zhipu_analysis)
+            else:
+                st.markdown(f"> {zhipu_analysis}")
+        
+        with tab2:
+            rule_based = generate_rule_based_analysis(result.sdpg, cws)
+            st.write("#### 基于规则的语义分析")
+            for line in rule_based:
+                st.markdown(f"• {line}")
+                
 
-    # 可视化渲染（参考网页5的HTML嵌入方式）
-    html_content = visualize_sdpg(sentence, result.cws, result.sdpg)
-    st.components.v1.html(html_content, height = 650)
-
-    # 自定义容器样式（参考网页3的CSS优化）
+    # 样式优化
     st.markdown("""
     <style>
-        .pyvis-container {
-            border: 1px solid #eee;
-            border-radius: 8px;
-            padding: 1rem;
-            margin: 1rem 0;
-        }
+    .stExpander {
+        border: 1px solid #e0e0e0;
+        border-radius: 8px;
+        padding: 12px;
+        margin-top: 1rem;
+    }
+    [data-testid="stMarkdownContainer"] ul {
+        padding-left: 1.2rem;
+    }
     </style>
-    """, unsafe_allow_html = True)
+    """, unsafe_allow_html=True)
 
-# if __name__ == '__main__':
-#     text = sentence = '''
-# “埃隆自己也说过，有时候你做事会犯错，然后你会纠正错误。我接受犯错。”万斯在接受采访时说，“我也认为，你必须迅速纠正这些错误。
-# 但我也非常清楚，政府中有很多优秀的人——很多人做得非常好。我们希望尽可能多地保留政府中行之有效的部分，同时剔除不起效的部分。”万斯继续说。
-# CNN 称，这是白宫高层官员首次承认马斯克在政府效率部的团队工作时犯了一些错误。
-# NBC补充称，马斯克今年2月曾将联邦工作人员概括为“欺诈者”，并表示他们不能被信任。万斯对此回应称，“明显有很多人是收钱不干活的”。'''
-#     SDA(text)
+# 使用示例
+if __name__ == '__main__':
+    text = '''
+    “埃隆自己也说过，有时候你做事会犯错，然后你会纠正错误。我接受犯错。”万斯在接受采访时说，“我也认为，你必须迅速纠正这些错误。
+    但我也非常清楚，政府中有很多优秀的人——很多人做得非常好。我们希望尽可能多地保留政府中行之有效的部分，同时剔除不起效的部分。”万斯继续说。
+    CNN 称，这是白宫高层官员首次承认马斯克在政府效率部的团队工作时犯了一些错误。
+    NBC补充称，马斯克今年2月曾将联邦工作人员概括为“欺诈者”，并表示他们不能被信任。万斯对此回应称，“明显有很多人是收钱不干活的”。
+    '''
+    SDA(text)

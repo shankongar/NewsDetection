@@ -5,8 +5,7 @@ import pydeck as pdk
 from wordcloud import WordCloud
 import matplotlib.pyplot as plt
 from streamlit_folium import folium_static
-from Pages_folder.dailyData import df, df_daily_topics, news_count, radar_RTnews, dect_daily, df_weibo, linked_id
-from Pages_folder.dailyData import refresh_daily_topics
+from Pages_folder.dailyData import df, df_daily_topics, news_count, df_daily_risk, df_weibo, linked_id
 from Components.BasicFunction import graph_rel, create_choropleth_map
 from Components.news_disseminate import traceability
 from Components import ner
@@ -18,14 +17,11 @@ import random
 import hashlib
 import os
 
-'''
-代替换数据:
-1. visualize_ner_results(analysis_data) 中的 top_locations 数据
-'''
-
 
 # 设置随机种子
 random.seed(42)
+df_topics = df_daily_topics['topic'].value_counts().reset_index()
+df_topics.columns = ['topic', 'count']
 
 # 深度语义分析数据
 @st.cache_data(show_spinner = False)
@@ -59,7 +55,7 @@ def nlp_analysis_data(df, column_name = 'title'):
             "ORG": [org[0] for org in top_organizations],
             "PER": [per[0] for per in top_persons]
         },
-        "topics": {df_daily_topics['topic'][i]: int(df_daily_topics['count'][i]) for i in range(len(df_daily_topics))},
+        "topics": {df_topics['topic'][i]: int(df_topics['count'][i]) for i in range(len(df_topics))},
         # "sentiment": np.random.normal(0.6, 0.1, 24),
         "sentiment": sentiment_score
     }
@@ -259,9 +255,6 @@ def public_opinion_monitoring():
 
             visualize_ner_results(analysis_data)
 
-        # 实体网络分析
-        with st.expander("🕸️ 实体关系网络", expanded=True):
-            ner.show_ner(df, column_name='title')  # 需传入实际数据
 
     # 词云/主题分析模块
     with tab2:
@@ -269,7 +262,7 @@ def public_opinion_monitoring():
         
         # 词云生成
         with st.expander("🔥 热点词云", expanded=True):
-            text = " ".join(radar_RTnews['summary'].dropna().tolist())
+            text = " ".join(df_daily_risk['summary'].dropna().tolist())
             
             # 设置中文字体
             font_path = r'C:\Windows\Fonts\SimHei.ttf'  # Windows系统字体路径
@@ -297,9 +290,11 @@ def public_opinion_monitoring():
             st.pyplot(plt.gcf(), clear_figure=True)  # 使用gcf()确保获取当前图形
 
         # 主题分布
-        with st.expander("📌 主题聚类", expanded=True):
+        with st.expander("📌 主题分类", expanded=True):
 
-            df_topics = refresh_daily_topics(dect_daily=dect_daily, _text_only_inference=None, update = False)
+            # df_topics = refresh_daily_topics(dect_daily=dect_daily, _text_only_inference=None, update = False)
+            # df_topics = pd.read_csv(os.path.join(os.path.dirname(os.path.dirname(__file__)),'data','tem_data','df_topic.csv'))
+            
 
             import plotly.graph_objects as go
             COLOR_SCALE = [

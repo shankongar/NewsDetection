@@ -5,11 +5,14 @@ import streamlit as st
 from Components.BasicFunction import generate_pdf
 from Components.news_disseminate import traceability
 
+api_key = "your api key"
+
+
 def LLM_summary(api_key, text):
     try:
         client = ZhipuAI(api_key = api_key)
         response = client.chat.completions.create(
-            model = "glm-4-flash",  # 替换为你希望调用的模型名称
+            model = "glm-4-plus",  # 替换为你希望调用的模型名称
             messages = [
                 {"role": "system", "content": "你是一名专业的新闻分析助手。"},
                 {"role": "user",
@@ -31,9 +34,12 @@ def LLM_summary(api_key, text):
 
 def LLM_analysis(api_key, text):
     try:
+        print ("开始调用 LLM_analysis")
         client = ZhipuAI(api_key = api_key)
+        print("1")
+        
         response = client.chat.completions.create(
-            model = "glm-4-flash",  # 替换为你希望调用的模型名称
+            model = "glm-4-plus",  # 替换为你希望调用的模型名称
             messages = [
                 {
                     "role": "system",
@@ -64,6 +70,7 @@ def LLM_analysis(api_key, text):
                 }
             ]
         )
+        
         if response.choices:
             return response.choices[0].message.content, response.usage.total_tokens
         else:
@@ -81,7 +88,7 @@ def LLM_hightlight(api_key, text):
     try:
         client = ZhipuAI(api_key = api_key)
         response = client.chat.completions.create(
-            model = "glm-4-flash",
+            model = "glm-4-plus",
             messages = [
                 {"role": "system", "content": "你是一名专业的新闻分析助手。"},
                 {"role": "user",
@@ -115,12 +122,11 @@ def fetch_content(url):
         return ""
 
 
-def text_anal(input_text,detector,options):
+def text_anal(input_text,detector,LLM_analysis1):
     # 创建进度条组件
     progress_bar = st.progress(0)
     status_text = st.empty()
-    api_key = "f2bcae3ffcf39aa734fe05dcf2622d85.TctMRAj63MWaix3n"
-    if options:
+    if LLM_analysis1:
         try:
             # 初始化进度
             progress = 0
@@ -165,7 +171,7 @@ def text_anal(input_text,detector,options):
             progress_bar.empty()
             status_text.empty()
 
-    if options:
+    if LLM_analysis1:
         combined_text = input_text + analysis[0]
     else:
         combined_text = input_text
@@ -231,7 +237,7 @@ def text_anal(input_text,detector,options):
                   delta = f"{confidence * 100 - 73.86:.2f}%(相对平均水平)")
         st.progress(confidence)
 
-        if options:
+        if LLM_analysis1:
             # 高亮风险 / 关键文本
             if result['label'] == 1:
                 st.markdown(f"""
@@ -248,17 +254,6 @@ def text_anal(input_text,detector,options):
                                                </div>
                                                """, unsafe_allow_html = True)
 
-    with col2:
-        st.metric("历史相似案例", "8例", "↓12%")  ###########################    同数据库相联系
-
-        if options:
-            # 风险提示
-            data = generate_pdf({
-                '汇总': summary,
-                '分析': analysis,
-                '高亮': highlight
-            })
-            st.download_button("下载报告", data = data, file_name = "report.pdf")
 
     # 溯源分析
     with st.spinner("正在进行溯源分析..."):
@@ -267,12 +262,28 @@ def text_anal(input_text,detector,options):
         import random
         import pandas as pd
 
-        crawl_news(input_text)
+        crawl_news(key_word=input_text)
         time.sleep(random.randint(5, 10))
         # @st.cache_data(ttl = 300, show_spinner = False)
         def load_searchdata():
             return pd.read_csv(CSV_FILE)
-        traceability(load_searchdata())
+        try:
+            source_search = load_searchdata()
+        except:
+            source_search = pd.DataFrame({'title': [], 'text': [], 'ctime': [], 'url': [], 'source': []})
+        traceability(source_search)
+
+    with col2:
+        st.metric("历史相似案例", f"{len(source_search)}例", "↓12%")
+
+        if LLM_analysis1:
+            # 风险提示
+            data = generate_pdf({
+                '汇总': summary,
+                '分析': analysis,
+                '高亮': highlight
+            })
+            st.download_button("下载报告", data = data, file_name = "report.pdf")
 
     # 实体网络
     from Components.semantic_dependency import SDA
@@ -283,37 +294,6 @@ def text_anal(input_text,detector,options):
         'confidence': confidence,       # 置信度数值
         'prob_real': result["prob_real"], 
         'prob_fake': result["prob_fake"],
-        'analysis': analysis if options else None,  # 大模型分析结果
-        'highlight': highlight if options else None
+        'analysis': analysis if LLM_analysis else None,  # 大模型分析结果
+        'highlight': highlight if LLM_analysis else None
     }
-
-
-
-# if __name__ == '__main__':
-#     api_key = "f2bcae3ffcf39aa734fe05dcf2622d85.TctMRAj63MWaix3n"
-#     url = '//caijing.chinadaily.com.cn/a/202312/11/WS65767bc5a310c2083e4123e2.html'
-#     url = 'https://' + url
-#
-#     text = fetch_content(url)
-#
-#     t1 = LLM_summary(api_key,text)
-#     t2 = LLM_analysis(api_key,text)
-#     t3 = LLM_hightlight(api_key,text)
-#
-#     print('汇总\n',t1)
-#     print('分析\n',t2)
-#     print('高亮\n',t3)
-#
-#     # content = '虽然距离2024年元旦春节还有一段时间，但是对假期出行的关注以及相关预订已经开始悄然升温。元旦春节假期出行预订近期大幅上升记者从在线旅游预订平台了解到，元旦假期的整体旅游预订量同比增长4倍，其中机票订单同比增长4倍，酒店预订量同比增长5倍。根据在线旅游平台数据显示，截至目前，元旦假期旅游热度同比上升181%。进入12月以来，元旦假期出行的旅游产品预订量环比增长57%，玩雪和避寒成为假期出行的两大主题。某在线旅游平台公共事务部总监 刘月：目前“温泉”和“滑雪”关键词搜索热度显著上升，三亚、北海等温度适宜的南方城市也开始迎来避寒游客。今年冬季是北半球观测极光的好机会，极光主题旅游线路热度快速上涨，咨询人数较2019年同期上涨近200%。国内的哈尔滨至漠河旅游线路以及北欧芬兰等国家的极光主题游最受游客欢迎。部分元旦出行的热门极光主题产品已经售罄。国际航线不断新增加密 助力出境游恢复随着出境需求的复苏，国际航班不断新增加密。新增恢复的运力也为出境游复苏提供助力。随着元旦和春节假期临近，旅客国际出行意愿提升明显，近期国际航班也在持续“上新”。南航就计划在12月到1月恢复新增多条国际航线。南方航空销售部收益管理室副经理 于海燕：目前，南航在38个国家和地区运行107条国际及地区航线，每周执行600个往返航班。南航计划于12月12日起，复航郑州—伦敦直飞航线；12月21日起，新开广州-郑州-卢森堡航线。12月至明年1月，东航计划新增恢复上海直飞开罗、福冈、迪拜、布里斯班等多条航线，国际及地区航线有望在年底前达到2019年的80%。东航商务委收入管理部高级航线收益管理专员 唐雨：飞往南半球地区的旅客人数、航班客座率均保持高位。至2024年初，东航运营的国际/地区航线预计将达到146条，平均每周执行国际地区航班1120个，自有航线网络通达33个国家和地区目的地。中国民航高质量发展研究中心专家 綦琦：随着运力的增加，会引起直飞机票价格的普遍下行，这样在一定的程度上就会刺激消费者出境，一个正向的循环。免签政策带动出入境需求进一步恢复12月1日起中国对法、德等6国实施单方面免签入境政策，在此之前，马来西亚、斯里兰卡等国也宣布对中国游客实行免签的便利措施。多项政策措施带动出入境需求进一步恢复提升。根据国内多家在线旅游预订平台数据显示，随着马来西亚、斯里兰卡宣布对中国免签，这两国的旅游热度及机票搜索热度在本周出现明显上涨。需求的增长也将加快航班恢复速度。目前国内多个城市开通了前往马来西亚等地的直飞航班。针对出行需求的增长，航空公司也开始做出运力调整部署。南方航空销售部收益管理室副经理 于海燕：目前南航共执行4条马来西亚航线，每周共执飞38班。结合免签政策及春运需求，春节期间，南航广州至沙巴航线将加密至每天一班。【责任编辑：曹静】'
-#     # from demo import generate_pdf
-#     #
-#     # api_key = "f2bcae3ffcf39aa734fe05dcf2622d85.TctMRAj63MWaix3n"
-#     # summary = LLM_summary(api_key = api_key, text = content)
-#     # analysis = LLM_analysis(api_key = api_key, text = content)
-#     # highlight = LLM_hightlight(api_key = api_key, text = content)
-#     # data = generate_pdf({
-#     #     '汇总': summary,
-#     #     '分析': analysis,
-#     #     '高亮': highlight
-#     # })
-#     # st.download_button("下载报告", data = data, file_name = "report.pdf")

@@ -124,7 +124,7 @@ def flatten_json(nested_json, parent_key = '', sep = '_'):
     return items
 
 
-def json_to_csv(json_data, output_path = None, encoding = 'utf-8-sig', max_depth = 64):
+def json_to_csv(json_data, output_path = None, mode= 'a', encoding = 'utf-8-sig', max_depth = 64):
     """
     核心转换函数
     :param json_data: JSON数据
@@ -149,7 +149,7 @@ def json_to_csv(json_data, output_path = None, encoding = 'utf-8-sig', max_depth
                 all_fields.add(key)
 
     # 5. 写入CSV
-    with open(output_path, 'w', newline = '', encoding = encoding) as f:
+    with open(output_path, mode=mode, newline = '', encoding = encoding) as f:
         writer = csv.DictWriter(f, fieldnames = ordered_fields,
                                 delimiter = ',', quoting = csv.QUOTE_MINIMAL)
         writer.writeheader()
@@ -183,7 +183,11 @@ def crawl_by_keyword(keyword, all_pages, sort = -2):
             print(f"爬取第{page}页时发生错误: {str(e)}")
             time.sleep(5)  # 错误时等待5秒后重试
 
-def crawl_radar():
+def crawl_radar(
+        json_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'data/piyao_latest.json'), 
+        csv_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'data/piyao_latest.csv'),
+        mode = 'a'
+        ):
     keywords = ['江西','南昌','宜春','上饶','九江','赣州','吉安','抚州','新余','鹰潭','萍乡','庐山','明月山','武功山','丰城','进贤','安国县','赣']
     all_pages = 5
     sort = -2
@@ -195,17 +199,17 @@ def crawl_radar():
                 url = f'https://so.news.cn/xhtvapp/rumourSearch?title={keyword}&pageNum={page}&timeInterval=&startTime=&endTime=&typeName=&pageSize=10&sort={sort}&callback=?'
                 content = spider(url)   # 爬取数据
                 result = transfer_json(content)   # 数据处理
-                append_to_json(result, file_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'data/piyao_latest.json'), Save = True)   # 数据保存
-                time.sleep(random.randint(1.5, 3))  # 随机等待
+                append_to_json(result, file_path = json_path, Save = True)   # 数据保存
+                time.sleep(random.random(1, 2))  # 随机等待
             except Exception as e:
-                time.sleep(4)  # 错误时等待4秒后重试
+                time.sleep(random.randint(2,4))  # 错误时等待4秒后重试
 
-    with open(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'data/piyao_latest.json'), 'r', encoding='utf-8') as f:
+    with open(json_path, 'r', encoding='utf-8') as f:
         try:
             data = json.load(f)
             json_to_csv(
                 data,
-                output_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'data/piyao_latest.csv'),
+                output_path = csv_path,
                 encoding = 'utf-8-sig',
                 max_depth = 3
             )  # 数据转换
@@ -214,7 +218,7 @@ def crawl_radar():
 
 
 
-    return pd.read_csv(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'data/piyao_latest.csv'))
+    return pd.read_csv(csv_path)
 
 
 

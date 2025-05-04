@@ -136,7 +136,7 @@ class JiangxiNewsCrawler:
             print(f"请求失败：{str(e)}")
             return None
 
-    def _parse_news(self, html):
+    def _parse_news(self, html, parse_num = 15):
         """解析新闻条目"""
         soup = BeautifulSoup(html, 'html.parser')
         results = []
@@ -220,7 +220,7 @@ class JiangxiNewsCrawler:
                 }
                 results.append(news_item)
                 self.All_Num += 1
-                if self.All_Num >= 15:
+                if self.All_Num >= parse_num:
                     break
             # except Exception as e:
             #     print(f"解析异常：{str(e)}")
@@ -256,7 +256,7 @@ class JiangxiNewsCrawler:
                     writer.writerow(item)
                     self.existing_hashes.add(item['id'])
 
-    def crawl(self, max_pages = 5, params = None, mode = 'w'):
+    def crawl(self, max_pages = 5, params = None, mode = 'w', parse_num = 15):
         """执行爬取任务"""
         all_news = []
         for page in range(max_pages):
@@ -264,7 +264,7 @@ class JiangxiNewsCrawler:
             if not html:
                 continue
 
-            news_items = self._parse_news(html)
+            news_items = self._parse_news(html, parse_num=parse_num)
             if news_items:
                 all_news.extend(news_items)
 
@@ -291,7 +291,7 @@ def crawl_news(CSV_FILE = os.path.join(os.path.dirname(os.path.dirname(__file__)
     crawler = JiangxiNewsCrawler(CSV_FILE)
     crawler.crawl(max_pages = 2, params = params, mode = mode)
 
-def crawl_news_by_date(key_word, start_date, end_date, CSV_FILE=os.path.join(os.path.dirname(os.path.dirname(__file__)), 'data/daily_search.csv'), mode='w'):
+def crawl_news_by_date(key_word, start_date, end_date, crawl_num = 10000, CSV_FILE=os.path.join(os.path.dirname(os.path.dirname(__file__)), 'data/daily_search.csv'), mode='w'):
     """爬取指定日期范围内的新闻"""
     # 转换日期格式
     if isinstance(start_date, str):
@@ -317,7 +317,7 @@ def crawl_news_by_date(key_word, start_date, end_date, CSV_FILE=os.path.join(os.
 
         # 创建带日期过滤的爬虫实例
         crawler = JiangxiNewsCrawler(CSV_FILE, start_date=start_date, end_date=end_date)
-        crawler.crawl(max_pages=2, params=params, mode=mode)
+        crawler.crawl(max_pages=2, params=params, mode=mode, parse_num=crawl_num)
 
     if isinstance(key_word, list):
         for i, key in enumerate(key_word):
@@ -336,7 +336,7 @@ def crawl_news_by_date(key_word, start_date, end_date, CSV_FILE=os.path.join(os.
 
             # 创建带日期过滤的爬虫实例
             crawler = JiangxiNewsCrawler(CSV_FILE, start_date=start_date, end_date=end_date)
-            if i == 0:
+            if i == 0 and mode == 'w':
                 crawler.crawl(max_pages=2, params=params, mode=mode)
             else:
                 crawler.crawl(max_pages=2, params=params, mode='a')

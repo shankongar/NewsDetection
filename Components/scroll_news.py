@@ -206,7 +206,7 @@ def risk_scroll_banner(df, showItem = 'all'):
     """
     风险等级滚动播报组件（美化版）
     parameters:
-        df (pd.DataFrame): 包含风险等级和标题的DataFrame
+        df (pd.DataFrame): 包含title, risk_level, ctime列的DataFrame
         showItem (str): 显示的风险等级，可选值为'all', 'high', 'medium', 'low', 'none'
     """
     st.markdown(
@@ -257,13 +257,13 @@ def risk_scroll_banner(df, showItem = 'all'):
         'low': '低危',
         'none': '无风险'
     }
-    _df = df if showItem == 'all' else df[df['风险等级'] == risk_mapping[showItem]]
+    _df = df if showItem == 'all' else df[df['risk_level'] == risk_mapping[showItem]]
 
     # 生成滚动项
     items = [
         f'''<div class="scroll-item">
-            <span class="risk-tag" style="background:{STYLE_CONFIG['risk_colors'][row['风险等级']]}">
-                {row["风险等级"]}
+            <span class="risk-tag" style="background:{STYLE_CONFIG['risk_colors'][row['risk_level']]}">
+                {row["risk_level"]}
             </span>
             <span class="title">{row["title"]}</span>
             <span class="time">{row["ctime"]}</span>

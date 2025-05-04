@@ -1,5 +1,5 @@
-from Pages_folder.dailyData import *
-import pydeck as pdk
+from Pages_folder.dailyData import detector, text_detector, df_daily_risk
+import pandas as pd
 from Components.LLM import *
 from Components.paddle_OCR import *
 import numpy as np
@@ -23,7 +23,7 @@ def page_dect():
     with tab1:
         detection_mode = st.radio(
             "选择检测模式",
-            ["文字检测", "图片检测"],
+            ["文字检测", "图片检测","AI生成检测"],
             horizontal=True,
             label_visibility="collapsed"
         )
@@ -61,18 +61,11 @@ def page_dect():
         </style>
         """, unsafe_allow_html=True)
 
-        btn_c1, btn_c2 = st.columns([1, 1])
-        with btn_c1:
+        if detection_mode == "文字检测" or detection_mode == "图片检测":    
             use_large_model = st.toggle(
                 "大模型辅助分析",
                 value=False,
                 help="开启后，系统将利用大模型对新闻进行深度解析。"
-            )
-        with btn_c2:
-            use_detect_model = st.toggle(
-                "来源判别分析",
-                value=False,
-                help="开启后，系统将对新闻是否由大模型生成进行判别。"
             )
 
         detection_content = ""
@@ -88,7 +81,7 @@ def page_dect():
                 input_text = fetch_content(input_text)
             detection_content = input_text
 
-        else:
+        elif detection_mode == "图片检测":
             uploaded_file = st.file_uploader(
                 "上传新闻图片",
                 type=["jpg", "png", "jpeg"],
@@ -139,44 +132,184 @@ def page_dect():
 
                 detection_content = st.session_state.ocr_text
 
+        elif detection_mode == "AI生成检测":
+            input_text = st.text_area(
+                "输入待检测内容",
+                height=200,
+                placeholder="粘贴新闻内容或输入网址...",
+                label_visibility="collapsed"
+            )
+            if input_text.startswith(('http:', 'https:')):
+                input_text = fetch_content(input_text)
+            detection_content = input_text
+
         if st.button("开始检测"):
             if detection_content.strip():
                 # 执行检测逻辑
-                result = text_anal(detection_content, detector, use_large_model)
-                if use_detect_model:  # 如果启用来源判别
-                    result['source'], result['source_prob'] = text_detector(detection_content)
-                
-                # 结果验证
-                if not isinstance(result, dict) or 'verdict' not in result:
-                    st.error("可信度分析失败，请检查输入内容")
-                    result = {'verdict': '未知', 'details': '分析异常'}
-                
-                # 记录历史
-                record = {
-                    "timestamp": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-                    "mode": detection_mode,
-                    "content": detection_content[:100] + "...",
-                    "result": result,
-                    "use_llm": use_large_model,
-                    'source': result.get('source', '未知')
-                }
-                st.session_state.history.insert(0, record)
-                
+                if detection_mode == "文字检测" or detection_mode == "图片检测":
+                    result = text_anal(input_text=detection_content, detector=detector, LLM_analysis1=use_large_model)
+                    
+                    # 结果验证
+                    if not isinstance(result, dict) or 'verdict' not in result:
+                        st.error("可信度分析失败，请检查输入内容")
+                        result = {'verdict': '未知', 'details': '分析异常'}
+                    
+                    # 记录历史
+                    record = {
+                        "timestamp": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                        "mode": detection_mode,
+                        "content": detection_content[:100] + "...",
+                        "result": result,
+                        "use_llm": use_large_model,
+                    }
+                    st.session_state.history.insert(0, record)
+
+                elif detection_mode == "AI生成检测":
+                    Is_ai = text_detector(text=detection_content)
+                    if isinstance(Is_ai, tuple):
+                        result = {
+                                "verdict": Is_ai[0],
+                                "confidence": Is_ai[1],
+                                }
+                        record = {
+                            "timestamp": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                            "mode": 'AI生成检测',
+                            "content": detection_content[:100] + "...",
+                            "result": result,
+                            "use_llm": False, 
+                        }
+                        st.session_state.history.insert(0, record)
+                    else:
+                        st.error("可信度分析失败，请检查输入内容")
+                        result = {'verdict': '未知', 'details': '分析异常'}
+
+                    # 显示结果
+                    st.markdown("""
+                            <style>
+                            .result-title {
+                                font-size:24px !important;
+                                color: #2c3e50;
+                                border-bottom: 2px solid #3498db;
+                                padding-bottom: 8px;
+                                margin-bottom: 25px;
+                            }
+                            </style>
+                            """, unsafe_allow_html=True)
+                    st.markdown('<div class="result-title">🖥️ AI生成分析结果</div>', unsafe_allow_html=True)
+
+                    # 双列布局
+                    res_col1, res_col2 = st.columns([1, 1])
+                    with res_col1:
+                        # 动态颜色标记
+                        verdict_color = "#2ecc71" if result['verdict'] == "真" else "#e74c3c"
+                        st.markdown(f"""
+                        <div style='
+                            padding: 20px;
+                            border-radius: 10px;
+                            background: #f8f9fa;
+                            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+                            margin-bottom: 15px;
+                            height: 100px;
+                        '>
+                            <div style='display: flex; align-items: center; gap: 10px;'>
+                                <div style='
+                                    background: {verdict_color};
+                                    width: 80px;
+                                    height: 80px;
+                                    border-radius: 50%;
+                                    display: flex;
+                                    align-items: center;
+                                    justify-content: center;
+                                '>
+                                    <span style='color: white; font-size: 48px;'>{"✓" if result['verdict'] == "真" else "✗"}</span>
+                                </div>
+                                <div>
+                                    <div style='font-size: 24px; color: #7f8c8d;'>生成判别</div>
+                                    <div style='font-size: 32px; color: {verdict_color}; font-weight: 600;'>{result['verdict']}</div>
+                                </div>
+                            </div>
+                        </div>
+                        """, unsafe_allow_html=True)
+
+                    with res_col2:
+                        if 'confidence' in result:
+                            # 动态进度条效果
+                            progress_color = ("#27ae60" if result['confidence'] > 0.7 
+                                            else "#f1c40f" if result['confidence'] > 0.4 
+                                            else "#e74c3c")
+                            st.markdown(f"""
+                            <div style='
+                                padding: 20px;
+                                border-radius: 10px;
+                                background: #f8f9fa;
+                                box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+                                height: 100px;
+                            '>
+                                <div style='display: flex; align-items: center; gap: 10px;'>
+                                    <div style='
+                                        background: {progress_color}22;  /* 添加透明度 */
+                                        width: 80px;
+                                        height: 80px;
+                                        border-radius: 50%;
+                                        display: flex;
+                                        align-items: center;
+                                        justify-content: center;
+                                    '>
+                                        <span style='color: {progress_color}; font-size: 48px;'>📊</span>
+                                    </div>
+                                    <div>
+                                        <div style='font-size: 24px; color: #7f8c8d;'>置信度</div>
+                                        <div style='font-size: 32px; color: #2c3e50; font-weight: 600;'>
+                                            {result['confidence']*100:.1f}%
+                                        </div>
+                                        <div style='
+                                            height: 4px;
+                                            background: #ecf0f1;
+                                            border-radius: 2px;
+                                            margin-top: 6px;
+                                            overflow: hidden;
+                                        '>
+                                            <div style='
+                                                width: {result['confidence']*100}%;
+                                                height: 100%;
+                                                background: {progress_color};
+                                                transition: width 0.5s ease;
+                                            '></div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            """, unsafe_allow_html=True)
+
+                st.session_state.confidence = (st.session_state.confidence*st.session_state.total_tasks + result['confidence']) / (st.session_state.total_tasks + 1)
+                st.session_state.total_tasks += 1
+
             else:
                 st.warning("请先输入检测内容或上传图片！")
 
     with tab2:  # 辟谣专区
         # ================ 数据预处理 ================
         # 创建数据副本防止污染原始数据
-        processed_data = radar_RTnews.copy()
+        processed_data = df_daily_risk[df_daily_risk['ctime'] > '2025-04-01'][:50].copy()
+        processed_data.rename(columns={'发布时间': 'ctime'}, inplace=True)
 
         # 处理时间字段
         if 'ctime' in processed_data.columns:
-            processed_data['ctime'] = pd.to_datetime(
+            temp1 = pd.to_datetime(
                 processed_data['ctime'], 
-                errors='coerce', 
-                format='%Y-%m-%d %H:%M:%S'  # 根据实际格式调整
+                format='%Y-%m-%d %H:%M:%S',  
+                errors='coerce'
             )
+            
+            mask = temp1.isna()
+            
+            temp2 = pd.to_datetime(
+                processed_data.loc[mask, 'ctime'], 
+                format='%Y-%m-%d %H:%M',       
+                errors='coerce'
+            )
+            
+            processed_data['ctime'] = temp1.fillna(temp2)
         
         # 处理文本字段
         text_fields = ['title', 'summary', 'source']
@@ -189,6 +322,7 @@ def page_dect():
                     .replace(['nan', 'None', 'NaT'], '暂无信息')
                     .fillna('暂无信息')
                 )
+        
 
         # ================ 样式定义 ================
         st.markdown("""
@@ -334,7 +468,7 @@ def page_dect():
         else:
             for idx, record in enumerate(st.session_state.history):
                 with st.expander(f"{record['timestamp']} - {record['mode']}"):
-                    col1, col2, col3 = st.columns([5, 2, 3])
+                    col1, col2 = st.columns([5, 2])
                     with col1:
                         st.markdown(f"""
                         **检测内容摘要**
@@ -344,20 +478,21 @@ def page_dect():
                             `{"大模型分析" if record['use_llm'] else "基础分析"}`
                         """)
                     with col2:
-                        if record['result'].get('error'):
-                            st.error("来源检测失败")
-                        else:
-                            st.metric(
-                                "来源可信度",
-                                record['source'],
-                                help=f"置信度 {record['result'].get('source_prob', 0):.2%}" 
-                            )
-                    with col3:
-                        if record['result'].get('error'):
-                            st.error("检测失败")
-                        else:
-                            st.metric(
-                                "检测结果", 
-                                record['result'].get('verdict', '未知'),
-                                help=f"置信度 {record['result'].get('confidence', 0):.2%}"
-                            )
+                        if detection_mode == "文字检测" or detection_mode == "图片检测":
+                            if record['result'].get('error'):
+                                st.error("检测失败")
+                            else:
+                                st.metric(
+                                    "检测结果", 
+                                    record['result'].get('verdict', '未知'),
+                                    help=f"置信度 {record['result'].get('confidence', 0):.2%}"
+                                )
+                        elif detection_mode == "AI生成检测":
+                            if record['result'].get('error'):
+                                st.error("检测失败")
+                            else:
+                                st.metric(
+                                    "检测结果",
+                                    record['result'].get('verdict', '未知'),
+                                    help=f"置信度 {record['result'].get('confidence', 0):.2%}"
+                                )

@@ -33,17 +33,9 @@ def get_dataframe_from_mysql(db_config, table_name):
         return pd.DataFrame()  # 返回空 DataFrame
 
 @st.cache_data   
-def load_someData(add_data = False):
+def load_radarData(piyao_csv_path):
     '''加载radar中的数据'''
-    # 如果要增添新的数据
-    if add_data:
-        from Components.piyao_crawler import crawl_radar
-        radar_RTnews = crawl_radar()
-        get_news_risk(radar_RTnews, Saved = True)   # 更新风险等级和summary， 以及是否保存新的数据
-        return radar_RTnews
-
-    # 否则直接加载
-    radar_RTnews = pd.read_csv(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'data/piyao_latest.csv'))
+    radar_RTnews = pd.read_csv(piyao_csv_path)
     return radar_RTnews
 
 @st.cache_resource  
@@ -71,18 +63,29 @@ db_config_weibo = {
 }
 
 
-def get_news_risk(radar_RTnews, Saved = False):
+def get_news_risk(df, save_path, data_source, Saved = True):
     '''
     radar.py 的 risk && summary 数据更新函数
     '''
     from Components.BasicFunction import fetch_content
     summary_data = []
     conf_data= []
-    for idx,row in radar_RTnews.iterrows():
-        row['summary'] = fetch_content(row['url']) if row.isna()['summary'] else row['summary']
-        summary_data.append(row['summary'])
-        print(idx,row['summary'],row.isna()['summary'])
-        res = detector.predict(row['title'] + row['summary'])
+    for idx,row in df.iterrows():
+        if data_source == 'piyao':
+            row['summary'] = fetch_content(row['url']) if row.isna()['summary'] else row['summary']
+            summary_data.append(row['summary'])
+            res = detector.predict(row['title'] + row['summary'])
+
+        elif data_source == 'baidu':
+            row['text'] = fetch_content(row['url']) if row.isna()['text'] else row['text']
+            summary_data.append(row['text'])
+            res = detector.predict(row['title'] + row['text'])
+
+        elif data_source == 'weibo':
+            row['微博正文'] = row['微博正文']
+            summary_data.append(row['微博正文'])
+            res = detector.predict(row['微博正文'])
+
         if res['label'] == 1:
             if res['confidence'] > 0.85:
                 conf_data.append('高危')
@@ -93,11 +96,12 @@ def get_news_risk(radar_RTnews, Saved = False):
         elif res['label'] == 0:
             conf_data.append('无风险')
 
-    radar_RTnews['风险等级'] = conf_data
-    radar_RTnews['summary'] = summary_data
+    df['risk_level'] = conf_data
+    df['summary'] = summary_data
+
     if Saved:
-        radar_RTnews.to_csv(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'data/piyao_latest.csv'), index = False)
-    return radar_RTnews
+        df.to_csv(save_path, index = False)
+    return df
 
 # 文本生成来源检测器
 @st.cache_resource
@@ -110,83 +114,144 @@ def load_text_detector():
 '''日常数据加载'''
 @st.cache_data
 def load_daily_data(daily_search, daily_news, daily_weibo):
-    '''
-    日常数据加载函数
-    '''
+    '''日常数据加载函数'''
     dect_daily = pd.read_csv(daily_search)
-    # 每日数据爬取
-    # from Components.baidu_crawler import crawl_news_by_date
-    # crawl_news_by_date(
-    #     key_word=['江西','南昌','宜春','上饶','萍乡','鹰潭','九江','赣州','吉安','抚州','新余','景德镇'],
-    #     start_date=datetime.date.today().strftime("%Y-%m-%d"),
-    #     end_date=datetime.date.today().strftime("%Y-%m-%d"),
-    #     mode='w'
-    # )
-
-    # df_daily = pd.read_csv(daily_news)
-    df_daily = None
+    df_daily = pd.read_csv(daily_news)
     df_weibo_daily = []
     news_count = {}
     for file_name in os.listdir(daily_weibo):
         file_path = os.path.join(daily_weibo,file_name , file_name + '.csv')
-        df = pd.read_csv(file_path).iloc[:random.randint(70, 100)]
+        df = pd.read_csv(file_path)
         news_count[file_name+'市'] = len(df)
         df_weibo_daily.append(df)
     df_weibo_daily = pd.concat(df_weibo_daily, ignore_index = True)
+    df_weibo_daily['发布时间'] = pd.to_datetime(df_weibo_daily['发布时间'])
+    df_weibo_daily = df_weibo_daily[df_weibo_daily['发布时间'].apply(lambda x:x.strftime("%Y-%m-%d")) == datetime.date.today().strftime("%Y-%m-%d")]
 
     return dect_daily, df_daily, df_weibo_daily, news_count
 
 
 '''刷新每日数据'''
+# 获取最新数据
+def crawl_latest_data():
+    '''爬取最新数据'''
+    from Components.baidu_crawler import crawl_news_by_date
+    print('开始爬取百度新闻...')
+    crawl_news_by_date(
+        key_word=['江西','南昌','宜春','上饶','萍乡','鹰潭','九江','赣州','吉安','抚州','新余','景德镇'],
+        start_date=datetime.date.today().strftime("%Y-%m-%d"),
+        end_date=datetime.date.today().strftime("%Y-%m-%d"),
+        CSV_FILE=os.path.join(os.path.dirname(os.path.dirname(__file__)),'data','daily_crawl','daily_news.csv'),
+        mode='w'  
+    )
+    from Components import piyao_crawler
+    print('开始爬取中国互联网辟谣平台...')
+    piyao_crawler.crawl_radar(
+                            json_path=os.path.join(os.path.dirname(os.path.dirname(__file__)),'data','daily_crawl','piyao_latest.json'),
+                            csv_path=os.path.join(os.path.dirname(os.path.dirname(__file__)),'data','daily_crawl','piyao_latest.csv')
+                            )
+    print("最新数据获取完毕！")
+    return True
+
 # 话题
 @st.cache_data
-def refresh_daily_topics(dect_daily, _text_only_inference, update = True):
-    df_topic = dect_daily.copy()
+def refresh_daily_topics(csv_path, _text_only_inference, data_source='baidu', update = True):
+    df_topic = pd.read_csv(csv_path)
     if update:
         for i in range(len(df_topic)):
             try:
-                # 1. 使用loc确保修改原始数据框
-                # 2. 处理可能的NaN值
-                title = str(df_topic.loc[i, 'title']) if pd.notnull(df_topic.loc[i, 'title']) else ""
-                text = str(df_topic.loc[i, 'text']) if pd.notnull(df_topic.loc[i, 'text']) else ""
-                
-                # 3. 执行推理
-                new_topic = _text_only_inference(title + text)
-                
-                # 4. 更新数据
+                if data_source == 'baidu':
+                    title = str(df_topic.loc[i, 'title']) if pd.notnull(df_topic.loc[i, 'title']) else ""
+                    text = str(df_topic.loc[i, 'text']) if pd.notnull(df_topic.loc[i, 'text']) else ""
+                elif data_source == 'weibo':
+                    title = ""
+                    text = str(df_topic.loc[i, '微博正文']) if pd.notnull(df_topic.loc[i, '微博正文']) else ""
+                elif data_source == 'piyao':
+                    title = str(df_topic.loc[i, 'title']) if pd.notnull(df_topic.loc[i, 'title']) else ""
+                    text = str(df_topic.loc[i, 'summary']) if pd.notnull(df_topic.loc[i, 'summary']) else ""
+
+                if title and text:
+                    new_topic = _text_only_inference(title + text)
+                else:
+                    continue
+
                 df_topic.loc[i, 'topic'] = new_topic
             
             except Exception as e:
                 print(f"处理第 {i} 行时出错: {str(e)}")
                 # 可以选择记录错误行或跳过
                 continue
-        df_topic.to_csv(os.path.join(os.path.dirname(os.path.dirname(__file__)),'data','daily_data_folder','df_topic.csv'), index = False)
+        df_topic.to_csv(os.path.join(os.path.dirname(os.path.dirname(__file__)),'data','daily_inference',f'df_topic_{data_source}.csv'), index = False)
     else:
-        df_topic = pd.read_csv(os.path.join(os.path.dirname(os.path.dirname(__file__)),'data','daily_data_folder','df_topic.csv'))
+        df_topic = pd.read_csv(os.path.join(os.path.dirname(os.path.dirname(__file__)),'data','daily_inference',f'df_topic_{data_source}.csv'))
     
-    topics_count = {}
-    for topic in df_topic['topic'].tolist():
-        if topic not in topics_count.keys():
-            topics_count[topic] = 1
-        else:
-            topics_count[topic] += 1
+    # topics_count = {}
+    # for topic in df_topic['topic'].tolist():
+    #     if topic not in topics_count.keys():
+    #         topics_count[topic] = 1
+    #     else:
+    #         topics_count[topic] += 1
 
-    df_topics = pd.DataFrame({
-        'topic': topics_count.keys(),
-        'count': topics_count.values()
-    })
+    # df_topics = pd.DataFrame({
+    #     'topic': topics_count.keys(),
+    #     'count': topics_count.values()
+    # })
+
+    # 使用 value_counts() 直接统计频次，避免手动循环和字典操作
+    df_topics = df_topic['topic'].value_counts().reset_index()
+    df_topics.columns = ['topic', 'count']
 
     return df_topics    # pd.DataFrame({'topic': topics_count.keys(), 'count': topics_count.values()})
 
 # 情感
 @st.cache_data
-def refresh_daily_sentiment():
-    pass
+def refresh_daily_sentiment(df_weibo, update = True):
+    from model.emotion_reg import predict_sentiment_five
+    if update:
+        df_weibo['sentiment'] = df_weibo['微博正文'].apply(lambda x: predict_sentiment_five(x)['emotion'])
+        df_weibo['score'] = df_weibo['微博正文'].apply(lambda x: predict_sentiment_five(x)['score'])
+        # df_weibo['sentiment'] = df_weibo['text'].apply(lambda x: predict_sentiment_five(x)['emotion'])
+        # df_weibo['score'] = df_weibo['text'].apply(lambda x: predict_sentiment_five(x)['score'])
+        df_weibo.to_csv(os.path.join(os.path.dirname(os.path.dirname(__file__)),'data','daily_data_folder','df_weibo_sentiment.csv'), index = False)
 
-# 风险
+    else:
+        try:
+            df_weibo = pd.read_csv(os.path.join(os.path.dirname(os.path.dirname(__file__)),'data','daily_data_folder','df_weibo_sentiment.csv'))
+        except FileNotFoundError:
+            refresh_daily_sentiment(df_weibo, update = True)
+
+# 风险(辟谣)
 @st.cache_data
-def refresh_daily_risk():
-    pass
+def refresh_daily_risk(csv_path, save_path, data_source,update = True):
+    if update:
+        df_risk = pd.read_csv(csv_path)
+        print(f'开始检测风险...(0/{len(df_risk)})')
+        get_news_risk(df_risk, save_path=save_path,data_source=data_source, Saved = True)
+        return df_risk
+    else:
+        df_risk = pd.read_csv(csv_path)
+        return df_risk
+
+def refresh_risk():
+    # 辟谣平台
+    refresh_daily_risk(
+    csv_path=os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'data/daily_crawl/piyao_latest.csv'), 
+    save_path=os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'data/daily_inference/df_risk_piyao.csv'),
+    data_source='piyao', 
+    update=True)
+    # 百度新闻
+    refresh_daily_risk(
+        csv_path=os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'data/daily_crawl/daily_news.csv'), 
+        save_path=os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'data/daily_inference/df_risk_baidu.csv'),
+        data_source='baidu', 
+        update=True)
+    # 微博数据
+    for key_word in ['江西','南昌','宜春','上饶','萍乡','鹰潭','九江','赣州','吉安','抚州','新余','景德镇']:
+        refresh_daily_risk(
+            csv_path=os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'weibo-search/结果文件/'+key_word+f'/{key_word}.csv'),
+            save_path=os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), f'data/daily_inference/df_risk_weibo_{key_word}.csv'),
+            data_source='weibo', 
+        )
 
 # 实体
 @st.cache_data

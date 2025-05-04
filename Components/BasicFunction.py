@@ -381,61 +381,6 @@ def create_jiangxi_map():
 
     return m
 
-# ================== 获取用户所在城市 ==================
-def get_user_city() -> str:
-    """通过IP地址解析用户所在城市（默认返回南昌）"""
-    try:
-        # 使用高精度免费API（限制1000次/日）
-        response = requests.get("https://ipapi.co/json/", timeout=3)
-        if response.status_code == 200:
-            data = response.json()
-            return data.get("city", "南昌")
-    except Exception as e:
-        print(f"IP定位失败: {str(e)}")
-    return "南昌"  # 默认值
-
-# ================== 动态创建地图 ==================
-def create_dynamic_map():
-    """创建根据用户位置动态调整的地图"""
-    # 获取城市坐标
-    geolocator = Nominatim(user_agent="risk_map_app")
-    location = geolocator.geocode(f"{get_user_city()}市, 江西省", country_codes="cn")
-    
-    # 设置地图中心（南昌为保底坐标）
-    center_point = [28.6845, 115.8878]
-    zoom_level = 7
-    if location:
-        center_point = [location.latitude, location.longitude]
-        zoom_level = 9  # 当定位到具体城市时放大视野
-
-    # 创建地图对象
-    m = folium.Map(
-        location=center_point,
-        zoom_start=zoom_level,
-        tiles="https://webrd02.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}",
-        attr="高德地图",
-        control_scale=True
-    )
-
-    # 添加江西省边界（使用阿里云GeoJSON）
-    folium.GeoJson(
-        "https://geo.datav.aliyun.com/areas_v3/bound/360000_full.json",
-        name="江西省边界",
-        style_function=lambda x: {
-            "color": "#ff0000",
-            "weight": 2,
-            "fillOpacity": 0.15
-        },
-        control=False
-    ).add_to(m)
-
-    # 添加工具组件
-    folium.plugins.MousePosition(position="bottomleft").add_to(m)
-    folium.plugins.Fullscreen(position="topright").add_to(m)
-    
-    return m
-
-
 # ================== 分级设色地图 ==================
 from folium.plugins import MeasureControl
 from branca.colormap import LinearColormap

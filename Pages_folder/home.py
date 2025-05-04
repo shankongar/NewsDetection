@@ -1,4 +1,3 @@
-import pydeck as pdk
 from streamlit_folium import folium_static
 from Pages_folder.dailyData import *
 import datetime
@@ -22,7 +21,7 @@ def page_home():
         st.markdown(f"""
         <div class="card">
             <p>📊 今日检测量</p>
-            <h3>{total_tasks}次</h3>
+            <h3>{st.session_state.total_tasks}次</h3>
             <span style="color:green;">12% ↑</span>
         </div>
         """, unsafe_allow_html = True)
@@ -45,11 +44,11 @@ def page_home():
             <span style="color:red;">紧急</span>
             <br>
         </div>
-        """.format(len(radar_RTnews[radar_RTnews['风险等级'] == '高危'])), unsafe_allow_html = True)
+        """.format(len(df_high_risk)), unsafe_allow_html = True)
 
     from Components import scroll_news
     st.subheader("🚨 实时风险新闻")
-    scroll_news.risk_scroll_banner(radar_RTnews, showItem = 'high')
+    scroll_news.risk_scroll_banner(df_high_risk[df_daily_risk['ctime'] > '2025-04-01'], showItem = 'high')
 
     # 卡片与分栏之间的间距
     st.markdown('<div style="margin-bottom: 3rem;"></div>', unsafe_allow_html = True)
@@ -100,7 +99,6 @@ def page_home():
             # 左下象限：实时新闻
             with st.container(height = 450):
                     from Components import scroll_news
-                    # scroll_news.vertical_scroll_box(df['title'], df['url'])
                     scroll_news.vertical_scroll_box(dect_daily['title'], dect_daily['url'])
 
         # 第二列：右上-检测结果，右下-风险地图
@@ -136,8 +134,8 @@ def page_home():
             # 右下象限：风险地图
             with st.container(height = 450):
                 st.markdown('<h2 style="font-family: 楷体;">🌍 风险地图</h2>', unsafe_allow_html = True)
-                from Components.BasicFunction import create_jiangxi_map, create_dynamic_map
-                jiangxi_map = create_jiangxi_map()
+                from Components.BasicFunction import create_choropleth_map
+                jiangxi_map = create_choropleth_map(news_count)
                 # jiangxi_map = create_dynamic_map()
                 folium_static(jiangxi_map, width = 450, height = 350)
 
