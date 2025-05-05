@@ -1,0 +1,12 @@
+{
+    "bert_model": "chinese_bert_wwm_ext",
+    "model_path": "analyze_text_theme_model.pt",
+    "id2label": {
+        "0": "食品安全",
+        "1": "健康养生",
+        "2": "公共政策",
+        "3": "社会事件",
+        "4": "国际新闻"
+    },
+    "enable_image": false
+}
