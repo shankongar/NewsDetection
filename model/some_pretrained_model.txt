@@ -1,0 +1,6 @@
+ltp-base				https://huggingface.co/LTP
+cn-macbert			https://hf-mirror.com/hfl/chinese-macbert-base
+bert-base-chinese		https://hf-mirror.com/google-bert/bert-base-chinese
+paraphrase_v2		https://hf-mirror.com/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
+rbt3					https://hf-mirror.com/hfl/rbt3
+Sentiment_analysis	https://hf-mirror.com/tabularisai/multilingual-sentiment-analysis
